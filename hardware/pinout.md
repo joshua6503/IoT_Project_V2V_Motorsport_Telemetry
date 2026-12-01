@@ -16,7 +16,9 @@ component_examples/memfault/pin_mux.c GPIO_55 = PIO1_23].
 | Ultrasonic ECHO (HC-SR04) | input | GPIO_50 (port 1, pin 18) | D8, J2-2 | GPIO, `IO_MUX_GPIO50` | 5 V → 2 kΩ / 2.7 kΩ divider ≈ 2.9 V (calc., DEC-011; input-high threshold OPEN-015) | [UM12160 p.19, Table 15] |
 | Temperature (DHT11 DATA) | bidirectional | GPIO_52 (port 1, pin 20) | D9, J2-4 | GPIO, `IO_MUX_GPIO52` (drive low / release as input) | 3.3 V | [UM12160 p.20, Table 15]; [SDK: ctimer/capture/app.h] |
 | Brake pot (pot #1) | analog | GPIO_46 | Pmod J7-3 | `GAU_GPADC0`, `kADC_CH4`, Vref 1.2 V | 0.10–1.00 V calc. (3.3 V → 5.1 kΩ / 2 kΩ pot / 220 Ω, DEC-011) | [SDK: adc/software_trigger/app.h; example_board_readme.md "J7-3(GPIO_46)"] |
-| TPS pot (pot #2, optional) | analog | GPIO_42 | A0 (J4) | ADC, channel **TBD (OPEN-014)** | 0.19–1.03 V calc. (3.3 V → 2.7 kΩ / 1 kΩ pot / 220 Ω, DEC-011) | [UM12160 p.18, Fig. 13 "GPIO_42_ARD_A0"] |
+| TPS pot (pot #2, drives the speed simulation) | analog | GPIO_42 | A0 (J4) | ADC, channel **TBD (OPEN-014)** | 0.19–1.03 V calc. (3.3 V → 2.7 kΩ / 1 kΩ pot / 220 Ω, DEC-011) | [UM12160 p.18, Fig. 13 "GPIO_42_ARD_A0"] |
+| OLED SDA (0.96" 128x64 SSD1306, module GME12864) | I2C data | GPIO_16 (port 0, pin 16) | D18/I2C_SDA, J2-18 | FC2 I2C, `FC2_I2C_SDA_ARD`; address **TBD** (bus scan) | 3.3 V | [UM12160 p.20, Table 15] |
+| OLED SCL | I2C clock | GPIO_17 (port 0, pin 17) | D19/I2C_SCL, J2-20 | FC2 I2C, `FC2_I2C_SCL_ARD` | 3.3 V | [UM12160 p.20, Table 15] |
 | LED green | output | GPIO_15 (port 0, pin 15) | D3, J1-8 | GPIO, `IO_MUX_GPIO15`, active high (330 Ω to GND) | 3.3 V | [UM12160 p.19, Table 14] |
 | LED yellow | output | GPIO_18 (port 0, pin 18) | D4, J1-10 | GPIO, `IO_MUX_GPIO18`, active high | 3.3 V | [UM12160 p.19, Table 14] (shared with Pmod J7-2, unused) |
 | LED red | output | GPIO_27 (port 0, pin 27) | D5, J1-12 | GPIO, `IO_MUX_GPIO27`, active high | 3.3 V | [UM12160 p.19, Table 14] |
@@ -33,8 +35,12 @@ component_examples/memfault/pin_mux.c GPIO_55 = PIO1_23].
 **Do not use in MP1:** GPIO_11 (D2, shared with SW2 via R220 [UM12160 p.8, Table 4]),
 GPIO_8/9 (D0/D1, FC1), GPIO_6/7 (D10, D13) [UM12160 p.19-20].
 
+OLED: VCC from 3V3_OUT (J3), GND common. The FC2 I2C bus (GPIO_16 / GPIO_17) is shared with the
+on-board P3T1755 temperature sensor and the MCU-Link USB-to-I2C bridge [UM12160 p.15 §2.5;
+p.20 Table 15]; the OLED I2C address is TBD until a bus scan is done.
+
 **Power:** 5 V from J3-10 (HC-SR04, buzzer) [UM12160 p.10, Table 6, note 1]; 3.3 V from
-3V3_OUT on J3 (DHT11, pots; pin 8 is an ASSUMPTION from the Fig. 13 order) [UM12160 p.18];
+3V3_OUT on J3 (DHT11, pots, OLED; pin 8 is an ASSUMPTION from the Fig. 13 order) [UM12160 p.18];
 common GND.
 
 ## Node B — ESP32 (classic, ESP32-WROOM-32 DevKitC-style; exact dev-kit model TBD in `bom.md`)
@@ -52,6 +58,16 @@ outputs, no flash pins (GPIO6-11), no input-only pins as outputs.
 | Buzzer (passive) | output | GPIO33 (J2 pin 8 of the DevKitC, between IO32 and IO25). GPIO23 was tried first and did not sound; the cause was the breadboard wiring/pin location, not the firmware (same code works on GPIO33), so the buzzer stays on GPIO33 | LEDC PWM ~2.5 kHz, 50 % duty (`BUZZER_PASSIVE 1`) to NPN base through 1 kΩ (2N2222A); buzzer between VIN (5 V) and collector, emitter GND; flyback diode across the buzzer, cathode to +5 V | [ESP-IDF GPIO Summary table "GPIO33 / ADC1_CH5 / RTC_GPIO8", not named in the "GPI" input-only or "SPI0/1" flash notes]; not a strapping pin [ESP32 Datasheet v5.3 §3 Table 3-1]; [ESP32-DevKitC V4 User Guide, "Header Block" J2 pin 8 "GPIO33 … XTAL_32K_N"]; passive buzzer confirmed on the bench (clicks with DC, needs a tone): resolves OPEN-013 for node B. An active one (TMB12A05) works with `BUZZER_PASSIVE 0` |
 | Manual alert | input | GPIO0 (BOOT button) | 3.3 V, on-board pull-up, button to GND, active low | [ESP32-DevKitC V4 User Guide, "Header Block" J3 "GPIO0 … Boot"]; strapping pin, free as normal I/O after reset [ESP32 Datasheet v5.3 §3 "Boot Configurations"] |
 | Latency probe (HIL-04) | output | TBD | 3.3 V | TBD |
+| Ultrasonic TRIG (HC-SR04 compatible, Steren ARD-350) — **PROPOSED (pending bench check)** | output | GPIO18 | 3.3 V out (sensor at 5 V from VIN) | ordinary GPIO (not strapping, not flash, not input-only) [ESP32 Datasheet v5.3 §3 Table 3-1]; [ESP-IDF GPIO Summary table] |
+| Ultrasonic ECHO (same sensor) — **PROPOSED (pending bench check)** | input | GPIO19 | 5 V → 2 kΩ (series) / 2.7 kΩ (to GND) divider ≈ 2.9 V (calc.) | same as GPIO18 |
+| Temperature/humidity (DHT11, Steren ARD-360) DATA — **PROPOSED (pending bench check)** | bidirectional | GPIO4 | 3.3 V; 10 kΩ pull-up to 3.3 V only if the bare sensor is used (module: none) | digital use only, not strapping [ESP32 Datasheet v5.3 §3 Table 3-1]; GPIO4 is an ADC2 pin, not used for analog (rule above) [ESP-IDF GPIO Summary note "ADC2 pins cannot be used when Wi-Fi is used"] |
+| TPS pot wiper (speed simulation) — **PROPOSED (pending bench check)** | analog | GPIO34 (ADC1_CH6) | 0.08–3.13 V calc. (3.3 V → 5.6 kΩ / 100 kΩ pot / 2.7 kΩ → GND) | [ESP-IDF GPIO Summary note "GPI"]: GPIO34 is input-only, used as input; ADC1 channel (standard ESP32 naming, "GPIO34 / ADC1_CH6" row not quoted) |
+| OLED SDA (second unit, not yet purchased) — **PROPOSED (pending bench check)** | I2C data | GPIO21 | 3.3 V | ordinary GPIO, not strapping/flash/input-only [ESP32 Datasheet v5.3 §3 Table 3-1]; I2C default pins of the Arduino ESP32 core (not quoted) |
+| OLED SCL (second unit, not yet purchased) — **PROPOSED (pending bench check)** | I2C clock | GPIO22 | 3.3 V | same as GPIO21 |
+
+TPS pot node B: 100 kΩ; its top end (≈3.13 V) is slightly above the ~3.1 V full-scale assumed at
+12 dB attenuation, so ASSUMPTION: top ~30 mV may clip; the firmware calibration will set RAW_MAX
+below the clip point. Accepted, no hardware change.
 
 Avoided: GPIO0/2/5/12/15 are strapping pins (GPIO0 is used only because the BOOT button is
 already wired to it; do not hold BOOT during reset or the chip enters download mode)
@@ -65,6 +81,7 @@ Pot: 50 kΩ (Joshua has 50 kΩ and 100 kΩ); 50 kΩ keeps the source impedance l
 12 dB attenuation full-scale (~3.1 V) is an ASSUMPTION: the ESP-IDF ADC page defers the exact
 range to the datasheet, which was not read for that table. `BRAKE_MV_MIN/MAX` (170 / 3010 mV) were measured on the bench on 2026-11-23 (pot swept end to end: 169–3019 mV), no longer ASSUMPTION; the fault window is 80–3090 mV.
 
-**Power:** USB 5 V (VIN) for the buzzer, 3.3 V for the pot, common GND.
+**Power:** USB 5 V (VIN) for the buzzer and the ultrasonic sensor, 3.3 V for the pots, DHT11 and
+OLED, common GND.
 
 Mirror ESP32 assignments in `firmware/esp32-node/esp32-node/config.example.h`.

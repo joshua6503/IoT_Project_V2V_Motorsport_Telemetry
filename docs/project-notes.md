@@ -2,6 +2,10 @@
 
 Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
+## 2026-12-01
+
+- New phase wiring recorded (docs only): node A OLED 0.96" SSD1306 on FC2 I2C (J2-18 GPIO_16 SDA, J2-20 GPIO_17 SCL, bus shared with P3T1755 and MCU-Link, address TBD); TPS pot now drives the speed simulation; node B PROPOSED pins (pending bench check): ultrasonic TRIG GPIO18 / ECHO GPIO19 (divider), DHT11 GPIO4, TPS pot GPIO34 (100 kΩ, top ~30 mV may clip, ASSUMPTION), OLED GPIO21/22 (2nd unit not yet bought); `pinout.md`, `bom.md` and both connection diagrams updated.
+
 ## 2026-11-25
 
 - F1 closed: pit mode tested on the Pi 5. `pi-mode pit` + `confirm` (V2V-PIT AP, channel 6, broker
