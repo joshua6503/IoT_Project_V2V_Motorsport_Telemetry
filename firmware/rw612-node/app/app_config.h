@@ -64,7 +64,7 @@
 /* Potentiometer calibration (raw ADC counts at 0 % and 100 %)               */
 /* ------------------------------------------------------------------------- */
 #define APP_POT_BRAKE_RAW_MIN 2850  /* bench-calibrated 2026-11-10, DEC-B wiring (DEC-011) */
-#define APP_POT_BRAKE_RAW_MAX 29320 /* bench-calibrated 2026-11-10, DEC-B wiring (DEC-011) */
+#define APP_POT_BRAKE_RAW_MAX 25320 /* bench-tuned by hand (was 29320; full travel read below 100 %), DEC-B wiring (DEC-011) */
 #define APP_POT_TPS_RAW_MIN   0     /* ASSUMPTION (bench default, calibrate on the bench; see TODO(tutor) ADC format in board_io.c) */
 #define APP_POT_TPS_RAW_MAX   32767 /* ASSUMPTION (bench default, calibrate on the bench; see TODO(tutor) ADC format in board_io.c) */
 
