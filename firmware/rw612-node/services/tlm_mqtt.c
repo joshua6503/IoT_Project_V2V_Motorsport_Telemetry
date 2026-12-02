@@ -61,7 +61,8 @@ static char s_topic_alert[TOPIC_MAX];
 static char s_topic_status[TOPIC_MAX];
 static char s_topic_cmd[TOPIC_MAX];
 static char s_topic_sensor[TLM_SENSOR_COUNT][TOPIC_MAX];
-static const char *const s_sensor_name[TLM_SENSOR_COUNT] = {"brake_pct", "temp_c", "distance_cm"};
+static const char *const s_sensor_name[TLM_SENSOR_COUNT] = {"brake_pct", "temp_c", "distance_cm", "tps_pct",
+                                                             "speed_kmh"};
 static char s_will_msg[PAYLOAD_MAX];
 static char s_online_msg[PAYLOAD_MAX];
 static int s_online_len;

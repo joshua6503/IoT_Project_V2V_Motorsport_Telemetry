@@ -38,12 +38,15 @@ typedef struct
     bool wifi_power_save_off; /**< true: switch the driver's IEEE + deep-sleep power save off after each join. */
 } tlm_mqtt_config_t;
 
-/** Per-variable topics v2v/{node_id}/sensor/{brake_pct,temp_c,distance_cm} (plain text, QoS 0, not retained). */
+/** Per-variable topics v2v/{node_id}/sensor/{brake_pct,temp_c,distance_cm,tps_pct,speed_kmh} (plain text, QoS 0,
+ *  not retained; interfaces/mqtt-topics.md v0.4). */
 typedef enum
 {
     TLM_SENSOR_BRAKE_PCT = 0,
     TLM_SENSOR_TEMP_C,
     TLM_SENSOR_DISTANCE_CM,
+    TLM_SENSOR_TPS_PCT,
+    TLM_SENSOR_SPEED_KMH,
     TLM_SENSOR_COUNT
 } tlm_mqtt_sensor_t;
 

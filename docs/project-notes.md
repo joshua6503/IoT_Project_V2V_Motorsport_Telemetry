@@ -16,7 +16,10 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 - Bench observation 2026-12-01 (board flashed with the LCD-off image, before the channel-change discard): the
   boot `adc_scan` printed `-30142` on all 8 channels in all 3 passes (ch4 = brake included), so the scan as it
   was could not identify the TPS channel. No `t=` lines (V2V-PIT was down), so no heap or `tps_raw` figures yet.
-- Speed (D1/D2) integration on node A waits for the S1 commit (`firmware/common/speed_model` + contract changes).
+- Speed (D1/D2) integrated on node A (not yet bench-tested): `speed_model_step()` once per 50 ms pot slot with the
+  TPS and the filtered brake (an invalid input counts as 0 %), default config; telemetry carries `speed_kmh` and
+  `odo_m`; new 2 Hz topics `sensor/tps_pct` (`null` when the TPS read fails) and `sensor/speed_kmh`; LCD line 1
+  shows the speed; log line gains `spd=` and `odo=`. Build 0/0, unit tests 134/134. No CONFLICT with S1's API.
 
 - Phase status: F2 and F4 closed (MP2 delivered 2026-11-25); F5 opened, target 2026-12-02.
 - D1 (decided, approved by Joshua): each node computes its own simulated speed from TPS and brake (throttle accel, brake decel, drag), pure C in `firmware/common` with unit tests, shared by both nodes.

@@ -41,6 +41,7 @@
 #include "hd44780.h"
 #include "lcd_text.h"
 #include "pot.h"
+#include "speed_model.h"
 #include "tlm_json.h"
 #include "tlm_mqtt.h"
 
@@ -93,6 +94,8 @@ typedef struct
     float temp_c;
     float distance_cm;
     float tps_pct;
+    float speed_kmh; /* speed_model (D1) */
+    float odo_m;
     bool temp_valid;
     bool dist_valid;
     bool has_tps;
@@ -281,6 +284,11 @@ static void sense_task(void *arg)
     alert_ctx_t ctx;
     alert_init(&ctx, NULL);
 
+    /* Simulated speed (D1): stepped once per pot slot with the nominal slot period, from the TPS and the
+     * filtered brake (the value alert_evaluate() uses). Defaults: speed_model_config_default(). */
+    speed_model_t speed;
+    speed_model_init(&speed, NULL);
+
 #if APP_ENABLE_BRAKE_FIR
     static fir_t brake_fir;
     static float brake_fir_buf[FIR_BRAKE_N];
@@ -438,6 +446,10 @@ static void sense_task(void *arg)
 
             (void)alert_evaluate(&ctx, &tlm, &alert);
 
+            /* An invalid input counts as 0 % (no throttle / no brake). */
+            speed_model_step(&speed, has_tps ? tps : 0.0f, ((ok & ALERT_SENSOR_BRAKE) != 0u) ? tlm.brake_pct : 0.0f,
+                             (float)APP_SENSOR_PERIOD_MS / 1000.0f);
+
             /* Mirror every NEW alert to the tlm task; never block (local path first). */
             if ((alert.type != V2V_ALERT_NONE) && ((alert.type != last_alert_type) || (alert.severity != last_alert_sev)))
             {
@@ -456,6 +468,8 @@ static void sense_task(void *arg)
             snap.temp_c                = tlm.temp_c;
             snap.distance_cm           = tlm.distance_cm;
             snap.tps_pct               = tlm.tps_pct;
+            snap.speed_kmh             = speed.speed_kmh;
+            snap.odo_m                 = speed.odo_m;
             snap.temp_valid            = temp_valid;
             snap.dist_valid            = (ok & ALERT_SENSOR_DIST) != 0u;
             snap.has_tps               = has_tps;
@@ -515,12 +529,12 @@ static void sense_task(void *arg)
 
 static void log_line(const snapshot_t *s, const tlm_mqtt_stats_t *m)
 {
-    char b_dist[16], b_temp[16], b_brake[16], b_brake_f[16], b_tps[16];
+    char b_dist[16], b_temp[16], b_brake[16], b_brake_f[16], b_tps[16], b_spd[16], b_odo[16];
     char line[640];
     char nif[48];
     tlm_mqtt_netif_text(nif, sizeof nif);
     (void)snprintf(line, sizeof line,
-                   "t=%u dist=%s temp=%s brake=%s brake_f=%s brake_raw=%d tps=%s tps_raw=%d alert=%s sev=%s fault=%d"
+                   "t=%u dist=%s temp=%s brake=%s brake_f=%s brake_raw=%d tps=%s tps_raw=%d spd=%s odo=%s alert=%s sev=%s fault=%d"
                    " echo_us=%u echo_err=%d dht_st=%d dht_ok=%u dht_cks=%u dht_to=%u dht_nr=%u"
                    " slot_late_max=%u resyncs=%u wf=%d wf_dc=%u mq=%d mq_dc=%u mq_rc=%u pub_ok=%u pub_err=%u sen_ok=%u sen_err=%u"
                    " al_drop=%u heap=%u heap_min=%u rssi=%d rem=%s sub=%u cmd_rx=%u cmd_ok=%u cmd_bad=%u cmd_dup=%u cmd_qd=%u"
@@ -533,7 +547,7 @@ static void log_line(const snapshot_t *s, const tlm_mqtt_stats_t *m)
                    s->temp_valid ? fmt1(b_temp, sizeof b_temp, s->temp_c) : "NA",
                    fmt1(b_brake, sizeof b_brake, s->brake_raw_pct), fmt1(b_brake_f, sizeof b_brake_f, s->brake_filtered_pct),
                    (int)s->brake_raw, s->has_tps ? fmt1(b_tps, sizeof b_tps, s->tps_pct) : "NA", (int)s->tps_raw,
-                   alert_name(s->alert_type),
+                   fmt1(b_spd, sizeof b_spd, s->speed_kmh), fmt1(b_odo, sizeof b_odo, s->odo_m), alert_name(s->alert_type),
                    severity_name(s->alert_sev), s->sensor_fault ? 1 : 0, s->echo_us, s->echo_err, s->dht_st,
                    (unsigned)s->dht_ok, (unsigned)s->dht_cks, (unsigned)s->dht_to, (unsigned)s->dht_nr,
                    (unsigned)s->slot_late_max_ms, (unsigned)s->slot_resyncs, tlm_mqtt_wifi_up() ? 1 : 0,
@@ -606,6 +620,10 @@ static void publish_telemetry(const snapshot_t *s, uint32_t seq)
     t.tps_pct              = s->tps_pct;
     t.has_sensor_ok        = true;
     t.sensor_ok            = s->sensor_ok;
+    t.has_speed            = true;
+    t.speed_kmh            = s->speed_kmh;
+    t.has_odo              = true;
+    t.odo_m                = s->odo_m;
     int n                  = tlm_json_telemetry(json, sizeof json, &t);
     if (n > 0)
     {
@@ -634,6 +652,16 @@ static void publish_sensor_topics(const snapshot_t *s)
     if (n > 0)
     {
         (void)tlm_mqtt_publish_sensor(TLM_SENSOR_DISTANCE_CM, txt, (uint16_t)n);
+    }
+    n = tlm_json_value1(txt, sizeof txt, s->has_tps, s->tps_pct); /* "null" = invalid throttle input (v0.4) */
+    if (n > 0)
+    {
+        (void)tlm_mqtt_publish_sensor(TLM_SENSOR_TPS_PCT, txt, (uint16_t)n);
+    }
+    n = tlm_json_value1(txt, sizeof txt, true, s->speed_kmh); /* never "null": model output (v0.4) */
+    if (n > 0)
+    {
+        (void)tlm_mqtt_publish_sensor(TLM_SENSOR_SPEED_KMH, txt, (uint16_t)n);
     }
 }
 
@@ -840,7 +868,8 @@ static void lcd_task(void *arg)
             d.brake_valid = (s.sensor_ok & ALERT_SENSOR_BRAKE) != 0u;
             d.brake_pct   = s.brake_pct; /* filtered value, the one alert_evaluate() uses */
             d.alert_type  = s.alert_type;
-            d.speed_valid = false; /* speed_model: goal 2, after S1 lands */
+            d.speed_valid = true; /* speed_model output, always valid */
+            d.speed_kmh   = s.speed_kmh;
         }
         lcd_text_line1(want[0], &d);
         lcd_text_line2(want[1], &d);

@@ -258,11 +258,15 @@ Since DEC-013 the line also carries `heap_min` (true minimum-ever free heap, `xP
 `rem= sub= cmd_rx= cmd_ok= cmd_bad= cmd_dup= cmd_qd=` before `ip=` (see [Dashboard commands](#mp2-dashboard-commands-dec-013)).
 With `APP_ADC_DIAG 1` (default 0) it adds `adc_vref= adc_vbat= adc_vss=`, raw conversions of the ADC's own internal sources.
 `APP_DIAG_NO_SENSE 1` (default 0) does not create the sense task, to measure the Wi-Fi link without the sensor load.
-Since the LCD work (2026-12-01) the line also carries `tps_raw=` after `tps=` (TPS calibration, OPEN-014) and
+Since the LCD work (2026-12-01) the line also carries `tps_raw=` after `tps=` (TPS calibration, OPEN-014), then
+`spd=` (km/h) and `odo=` (m) from the speed model (D1), and
 `lcd=0x.. lcd_fr= lcd_err=` after `cmd_qd=` (LCD address, refreshes that rewrote characters, I2C errors).
 
 ### TPS on A0 and 16x2 LCD (F5)
 
+- **Speed (D1/D2)**: `firmware/common/speed_model` stepped once per 50 ms pot slot (dt = `APP_SENSOR_PERIOD_MS`) from
+  the TPS and the filtered brake; an invalid input counts as 0 %. Published in `telemetry` (`speed_kmh`, `odo_m`) and on
+  `sensor/tps_pct` and `sensor/speed_kmh` at 2 Hz with the other sensor topics (`interfaces/mqtt-topics.md` v0.4).
 - **TPS pot** (A0 = J4-2, GPIO_42): read every 50 ms pot slot with `APP_TPS_ENABLE 1` (`app/app_config_mp2.h`).
   ADC channel `kADC_CH0` is an **ASSUMPTION** (OPEN-014, sources in `board/board_pins.h`) until the bench confirms it.
   Brake (CH4) and TPS (CH0) now alternate, so `adc_convert()` discards the first conversion after a channel change
@@ -274,7 +278,7 @@ Since the LCD work (2026-12-01) the line also carries `tps_raw=` after `tps=` (T
   refresh every `APP_LCD_PERIOD_MS` 250 ms, rewriting only the characters that changed. At start it logs
   `i2c_scan: 0x.. (n found, lcd=0x..)`: it uses 0x27 if present (ASSUMPTION), else the first PCF8574 (0x20-0x27) or
   PCF8574A (0x38-0x3F) address. `APP_ENABLE_LCD 0` removes the task.
-  - Line 1 `VEL  123 km/h` (`VEL  --- km/h` until the speed model is integrated); line 2 `T45  B12  OK`
+  - Line 1 `VEL  123 km/h` (simulated speed, `speed_model`); line 2 `T45  B12  OK`
     (TPS %, filtered brake %, alert: OK, MANUAL, HBRAKE, OBSTCL, OVTEMP). Format: `firmware/common/lcd_text.c` (unit tests).
   - Driver `drivers/hd44780.c`: 4-bit mode through the expander; the expander bit mapping (P0 RS, P1 R/W, P2 E,
     P3 backlight, P4-P7 D4-D7) is an **ASSUMPTION** in `drivers/hd44780.h`; change it there if the LCD shows garbage.
