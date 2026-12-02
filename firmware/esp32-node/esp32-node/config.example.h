@@ -111,12 +111,12 @@
 #define DHT_STALE_MS    7500u  /* no good read for this long -> temperature invalid (3 periods) */
 
 /* TPS pot (same scaling as the brake): wiper mV at 0 % and 100 %.                */
-/* Pot 10 kohm: calculated wiper range 0.49-2.29 V, but the bench measured only 205-662 mV (2026-12-02): */
+/* Pot 10 kohm: calculated wiper range 0.49-2.29 V; the bench measured 525-2287 mV (multimeter 0.48-2.20 V). */
 /* MIN/MAX sit a little inside the measured range, the fault window a little outside it. */
-#define TPS_MV_MIN        225  /* measured 2026-12-02: wiper mV at 0 % (205-210 mV) + margin */
-#define TPS_MV_MAX        640  /* measured 2026-12-02: wiper mV at 100 % (654-662 mV) - margin */
-#define TPS_MV_FAULT_LO   100  /* measured 2026-12-02: below -> wiper open/shorted to GND (min seen 205) */
-#define TPS_MV_FAULT_HI   800  /* measured 2026-12-02: above -> wiper open (floating pin) (max seen 662) */
+#define TPS_MV_MIN        545  /* measured 2026-12-02: wiper mV at 0 % (525-531 mV) + margin */
+#define TPS_MV_MAX       2265  /* measured 2026-12-02: wiper mV at 100 % (2280-2287 mV) - margin */
+#define TPS_MV_FAULT_LO   300  /* below -> wiper open/shorted to GND (measured min 525) */
+#define TPS_MV_FAULT_HI  2500  /* above -> wiper open (floating pin) (measured max 2287) */
 /* Fault window like the brake (BRAKE_MV_FAULT_LO/HI): outside it the TPS is invalid, tps_pct = null. */
 
 /* 16x2 character LCD, Radox 870-408 with PCF8574T backpack (decision D4), same as node A. */
