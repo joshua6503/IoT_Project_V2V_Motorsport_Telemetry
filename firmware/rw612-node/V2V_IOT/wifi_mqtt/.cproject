@@ -95,6 +95,7 @@
 								<option id="com.crt.advproject.gcc.hdrlib.1635457139" name="Library headers" superClass="com.crt.advproject.gcc.hdrlib" useByScannerDiscovery="false" value="com.crt.advproject.gcc.hdrlib.newlibnano" valueType="enumerated"/>
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="gnu.c.compiler.option.preprocessor.def.symbols.1326516804" name="Defined symbols (-D)" superClass="gnu.c.compiler.option.preprocessor.def.symbols" useByScannerDiscovery="false" valueType="definedSymbols">
 									<listOptionValue builtIn="false" value="MQTT_OUTPUT_RINGBUF_SIZE=1024"/>
+									<listOptionValue builtIn="false" value="MQTT_REQ_MAX_IN_FLIGHT=10"/>
 									<listOptionValue builtIn="false" value="MCUXPRESSO_SDK"/>
 									<listOptionValue builtIn="false" value="FSL_SDK_DRIVER_QUICK_ACCESS_ENABLE=1"/>
 									<listOptionValue builtIn="false" value="USE_RTOS=1"/>
@@ -620,6 +621,7 @@
 								<option id="gnu.c.compiler.option.preprocessor.preprocess.1905825098" superClass="gnu.c.compiler.option.preprocessor.preprocess" useByScannerDiscovery="false"/>
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="gnu.c.compiler.option.preprocessor.def.symbols.1903581420" superClass="gnu.c.compiler.option.preprocessor.def.symbols" useByScannerDiscovery="false" valueType="definedSymbols">
 									<listOptionValue builtIn="false" value="MQTT_OUTPUT_RINGBUF_SIZE=1024"/>
+									<listOptionValue builtIn="false" value="MQTT_REQ_MAX_IN_FLIGHT=10"/>
 									<listOptionValue builtIn="false" value="MCUXPRESSO_SDK"/>
 									<listOptionValue builtIn="false" value="FSL_SDK_DRIVER_QUICK_ACCESS_ENABLE=1"/>
 									<listOptionValue builtIn="false" value="USE_RTOS=1"/>

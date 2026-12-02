@@ -165,6 +165,8 @@ What they already include (do not redo by hand): the six `-I` paths of the MP1 s
 `mp1_services`, `mp1_drivers`, `mp1_board`, `mp1_common`, the build exclusions (`source/wifi_mqtt.c`,
 `source/mqtt_freertos.c`, `mp1_app/main_mp1.c`, `lwip/doc`) and `-DMQTT_OUTPUT_RINGBUF_SIZE=1024`
 (the example's 256-byte MQTT output buffer, `middleware/lwip/src/include/lwip/apps/mqtt_opts.h:55-57`, is too small for telemetry plus a QoS 1 alert).
+and `-DMQTT_REQ_MAX_IN_FLIGHT=10` (default 4, `mqtt_opts.h:70-71`: every publish, QoS 0 too, holds a request slot
+until its TCP segment is sent, `mqtt.c:996-1002`, so the 5th sensor topic of a 2 Hz burst failed with ERR_MEM, 2026-12-02).
 
 Steps for a new checkout (SDK 26.06.00, MCUXpresso IDE 25.6.136):
 

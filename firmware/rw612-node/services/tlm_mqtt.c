@@ -83,6 +83,7 @@ static volatile uint32_t s_pub_ok;
 static volatile uint32_t s_pub_err;
 static volatile uint32_t s_sens_ok;  /* subset of pub_ok/pub_err: per-sensor topics only */
 static volatile uint32_t s_sens_err;
+static volatile int s_pub_last_err; /* lwIP err_t of the last failed mqtt_publish() */
 static volatile uint32_t s_cmd_rx;
 static volatile uint32_t s_cmd_q_drop;
 
@@ -533,6 +534,7 @@ static bool publish(const char *topic, const char *json, uint16_t len, u8_t qos)
     if (err != ERR_OK)
     {
         s_pub_err++;
+        s_pub_last_err = (int)err;
         return false;
     }
     s_pub_ok++;
@@ -563,6 +565,11 @@ bool tlm_mqtt_publish_sensor(tlm_mqtt_sensor_t which, const char *text, uint16_t
     else
     {
         s_sens_err++;
+        if (s_sens_err <= 5u)
+        {
+            board_log("mqtt: publish %s (%u bytes) failed, err=%d", s_topic_sensor[which], (unsigned)len,
+                      s_pub_last_err);
+        }
     }
     return ok;
 }

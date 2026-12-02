@@ -15,9 +15,16 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
   brake rest jumps. Fix in `board_io.c adc_init()`: one calibration per GAU init, accepted only if |GAIN_CAL| <= 1024,
   up to 3 GAU inits, else no correction. 12/12 resets then read the same (ch0 2803-2836, ch1 26935-26971). Two pot
   ends were swept on a bad-gain boot and converted by the measured ratio 0.888. Root cause in silicon: unknown.
-- Still open on node A: LCD backpack not on the bus after the rewiring (i2c_scan found only 0x48); LCD stops after
-  ~16 s on the earlier boot (no I2C controller recovery after a timeout: RW612 does not define
-  `FSL_FEATURE_I2C_TIMEOUT_RECOVERY`); one sensor topic publish fails per 2 Hz batch (`sen_err`).
+- LCD froze after ~16 s (lcd_err +1 every 2 s): RW612 does not define `FSL_FEATURE_I2C_TIMEOUT_RECOVERY`, so after an
+  I2C timeout the master stayed stuck. Fix: `board_i2c_write()` resets the master after any failure, and each LCD
+  transfer runs with the scheduler suspended (~0.6 ms; the priority-0 lcd task was preempted mid-transfer past the
+  35 ms timeout). Bench: lcd_err 0, LCD updating for 2 min (Joshua).
+- `sensor/speed_kmh` never published (`sen_err` +2/s, err -1 ERR_MEM): lwIP MQTT holds a request slot per publish,
+  QoS 0 included, until the TCP segment is sent, and `MQTT_REQ_MAX_IN_FLIGHT` is 4; speed_kmh is the 5th topic of
+  the 2 Hz burst. Fix: `-DMQTT_REQ_MAX_IN_FLIGHT=10` in the project. Bench: sen_err stays flat after connect;
+  rw612-a speed on the dashboard gauge and track (Joshua). heap_min with LCD + speed: 6896 B (was 8576 B before the
+  LCD task).
+- LCD backlight is fed from the backpack 3.3 V side; Joshua rewires it to 5 V (hardware only).
 
 ## 2026-12-01
 
