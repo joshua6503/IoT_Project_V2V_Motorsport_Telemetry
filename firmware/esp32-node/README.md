@@ -34,7 +34,7 @@ esp32-node/
 | Manual alert | 0 (on-board BOOT button) |
 | HC-SR04 (Steren ARD-350) TRIG / ECHO | 18 / 19 (ECHO through 2 kΩ series, 2.7 kΩ to GND; sensor at 5 V from VIN) |
 | DHT11 (Steren ARD-360) DATA | 4 (digital only) |
-| TPS pot wiper (ADC1_CH6, input-only) | 34 (3.3 V → 5.6 kΩ → 100 kΩ pot → 2.7 kΩ → GND) |
+| TPS pot wiper (ADC1_CH6, input-only) | 34 (3.3 V → 5.6 kΩ → 10 kΩ pot → 2.7 kΩ → GND, 0.49–2.29 V calc.) |
 | I2C SDA / SCL (LCD backpack) | 21 / 22 |
 
 Brake pot: 3.3 V → 5.6 kΩ → 50 kΩ pot → 2.7 kΩ → GND, wiper to GPIO32, no capacitor (100 nF
@@ -68,8 +68,8 @@ bench on 2026-11-23 and is no longer an ASSUMPTION.
 - **DHT11**: own task, one read every `DHT_PERIOD_MS` (2.5 s, datasheet > 2 s). Library: Adafruit
   "DHT sensor library" (maintained; it disables interrupts only for the ~4 ms bit-banged part).
   A read that overlaps an ultrasonic measurement discards that measurement (`io_us_disturb()`).
-- **TPS**: ADC1 GPIO34, scaled like the brake with `TPS_MV_MIN/MAX` (**to calibrate on the bench**; MAX
-  stays below the ~3.1 V clip). No upper fault limit: the top end clips.
+- **TPS**: ADC1 GPIO34, scaled like the brake with `TPS_MV_MIN/MAX` = 510/2270 mV and a fault window
+  `TPS_MV_FAULT_LO/HI` = 300/2500 mV (all **to calibrate on the bench**; 10 kΩ pot, calculated 0.49–2.29 V, no clipping).
 - Distance and temperature feed `alert_evaluate()`, so `obstacle` and `overtemp` alerts work like on node A
   and every new alert (type or severity change) is published.
 
