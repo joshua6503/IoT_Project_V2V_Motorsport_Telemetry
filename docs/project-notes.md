@@ -4,6 +4,13 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
 ## 2026-12-01
 
+- Phase status: F2 and F4 closed (MP2 delivered 2026-11-25); F5 opened, target 2026-12-02.
+- D1 (decided, approved by Joshua): each node computes its own simulated speed from TPS and brake (throttle accel, brake decel, drag), pure C in `firmware/common` with unit tests, shared by both nodes.
+- D2 (decided): nodes publish `tps_pct`, `speed_kmh`, `odo_m`; the dashboard maps `odo_m` to a position on a drawn track and does not integrate speed.
+- D3 (decided): BLE V2V uses advertising broadcast (each node advertises its events and scans the other's), no GATT connection. See ADR-0006.
+- D4 (decided): OLED 0.96" 128x64 SSD1306 I2C (module GME12864); node A now, node B when the second unit is bought.
+- D5 (REJECTED): no BLE-only fallback; Wi-Fi and BLE must run at the same time on the RW612, based on the SDK example `coex_wifi_edgefast`.
+- ADR-0006 accepted; ADR-0001 marked partially superseded (connection/GATT part). `interfaces/ble-gatt.md` still describes GATT and must change before F5 BLE code.
 - New phase wiring recorded (docs only): node A OLED 0.96" SSD1306 on FC2 I2C (J2-18 GPIO_16 SDA, J2-20 GPIO_17 SCL, bus shared with P3T1755 and MCU-Link, address TBD); TPS pot now drives the speed simulation; node B PROPOSED pins (pending bench check): ultrasonic TRIG GPIO18 / ECHO GPIO19 (divider), DHT11 GPIO4, TPS pot GPIO34 (100 kΩ, top ~30 mV may clip, ASSUMPTION), OLED GPIO21/22 (2nd unit not yet bought); `pinout.md`, `bom.md` and both connection diagrams updated.
 
 ## 2026-11-25

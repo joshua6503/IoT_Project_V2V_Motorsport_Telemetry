@@ -58,11 +58,17 @@ al gateway en la Raspberry Pi, con dashboard en vivo.
 
 | ID | Decisión |
 |---|---|
-| ADR-0001 | V2V por BLE (Thread/802.15.4 queda como futuro) |
+| ADR-0001 | V2V por BLE (Thread/802.15.4 queda como futuro). **Parcialmente reemplazada por ADR-0006** (la parte de conexión/GATT) |
+| ADR-0006 | V2V por BLE con advertising (broadcast), sin conexión GATT (**Accepted** 2026-12-01) |
 | ADR-0002, 0004, 0005 | ESP32/Arduino como nodo B; monorepo con contratos primero; firmware en capas app/services/drivers/board (Accepted 2026-11-11) |
 | ADR-0003 | Gateway = Raspberry Pi 5 + Mosquitto con usuario/contraseña; dos modos de red (home/pit) (**Accepted** 2026-11-23) |
 | D1 (23-nov) | MP2 = ambos nodos (rw612-a, esp32-b) publican directo por Wi-Fi/MQTT al broker. El V2V por BLE pasa a la fase siguiente (F5) |
 | D2 (23-nov) | La Pi tiene modos **home** (cliente Wi-Fi) y **pit** (AP «V2V-PIT»); los nodos siempre se configuran para V2V-PIT. Dashboard Node-RED en la laptop |
+| D1 (1-dic) | **Decidida** (aprobada por Joshua 2026-12-01). Cada nodo calcula su propia velocidad simulada a partir de TPS y freno con un modelo simple (aceleración por acelerador, desaceleración por freno, arrastre), en C puro en `firmware/common/` con pruebas unitarias, compartido por los dos nodos |
+| D2 (1-dic) | **Decidida** (aprobada por Joshua 2026-12-01). Los nodos publican `tps_pct`, `speed_kmh` y `odo_m` (distancia recorrida); el dashboard mapea `odo_m` a una posición en una pista dibujada. El dashboard no integra la velocidad |
+| D3 (1-dic) | **Decidida** (aprobada por Joshua 2026-12-01). El V2V por BLE usa advertising en broadcast (cada nodo anuncia sus eventos y escanea los del otro), sin conexión GATT. Ver ADR-0006 |
+| D4 (1-dic) | **Decidida** (aprobada por Joshua 2026-12-01). Pantalla OLED 0.96" 128x64 SSD1306 I2C (módulo GME12864). Nodo A ahora; nodo B cuando se compre la segunda unidad |
+| D5 (1-dic) | **RECHAZADA** (Joshua, 2026-12-01): no hay respaldo solo-BLE. Wi-Fi y BLE deben correr a la vez en la RW612, con base en el ejemplo del SDK `coex_wifi_edgefast` |
 | DEC-001 | Base RW612 = `hello_world`, superloop bare-metal. **Reemplazada por DEC-012 para MP2** |
 | DEC-002 | Sensores MP1: HC-SR04, DHT11, pot de freno, pot de TPS (opcional), LEDs, buzzer |
 | DEC-003 / 004 | Arbitraje de severidad y patrones de actuador |
@@ -89,41 +95,28 @@ si la materia lo pide. No genera fases nuevas en la línea A.
 
 ## 8. Fases (línea A)
 
-Fecha objetivo: **25-nov-2026** (supuesta; la fecha exacta de entrega aún no se conoce).
+MP2 se entregó el **25-nov-2026**. Fecha objetivo de F5: **2-dic-2026**.
 
 | Fase | Qué deja funcionando | Fechas | Estado |
 |---|---|---|---|
 | F0 Reestructura | Repo a fases + verificación del estado real | 11–23 nov | ✅ 23-nov |
 | F1 Pi 5 (broker + modos casa/pits) + dashboard Node-RED en laptop + schema | Broker con usuarios en la Pi, modos home/pit con rollback, dashboard en vivo, schema v0.2 | 23–24 nov | ✅ cerrada el 25-nov: modo pit probado y confirmado (la Pi arranca en pit); la captura del dashboard con nodos reales sigue en §9b |
-| F2 ESP32 publicando por Wi-Fi/MQTT | | 23–24 nov | en curso (inestabilidad del ESP32 en el Wi-Fi de casa, ver §9; en pit 100 % en 3 min el 25-nov, falta la prueba de 10 min) |
+| F2 ESP32 publicando por Wi-Fi/MQTT | | 23–24 nov | ✅ 25-nov (MP2): en pit 925/925 msgs en 3 min |
 | F3 RW612 publicando por Wi-Fi/MQTT (base: ejemplo wifi del SDK / práctica 3) | | 23–25 nov | ✅ hecha (rw612-a) |
-| F4 Demo MP2 + diagramas de conexión | Dashboard MP2 en Python con comandos (DEC-013..015) | 24–25 nov | en curso (diagramas, demo; dashboard Python y contrato `cmd` listos, firmware de `cmd` pendiente) |
-| F5 V2V por BLE en ambos nodos (Wi-Fi + BLE a la vez en la RW612) | | después de MP2 | pendiente |
+| F4 Demo MP2 + diagramas de conexión | Dashboard MP2 en Python con comandos (DEC-013..015) | 24–25 nov | ✅ 25-nov: MP2 entregado, ambos nodos publican por Wi-Fi a Mosquitto en la Pi en modo pit, con ACL y dashboard Python con comandos y reenvío |
+| F5 Simulación de velocidad + pista + pantallas + sensores del nodo B + V2V BLE | Velocidad simulada (D1), `odo_m` y pista en el dashboard (D2), OLED (D4), sensores del nodo B, V2V BLE por advertising con Wi-Fi + BLE a la vez en la RW612 (D3, D5, ADR-0006) | 1–2 dic | en curso (decisiones D1–D5 del 1-dic) |
 | F6 Roadmap mesh (Thread/802.15.4) para la presentación en NXP | | después de MP2 | pendiente |
 
-F2 y F3 corren en paralelo (personas distintas). MP2 se califica con los dos nodos publicando
-directo al broker por Wi-Fi; el BLE V2V va después (F5).
+MP2 se calificó con los dos nodos publicando directo al broker por Wi-Fi. El BLE V2V forma
+parte de F5 (ADR-0006).
 
 ## 9. Pendientes de Joshua / equipo
 
-### Siguiente sesión (en este orden)
+### Limpieza de MP2 (pendiente)
 
-a. **El ESP32 pierde mensajes en el Wi-Fi de casa.** El RW612 en la misma red y con el mismo broker
-   va perfecto, así que la causa está del lado del ESP32. Hipótesis, en orden:
-   1. Familia_CM tiene dos BSSID de 2.4 GHz (señal 95 % y 72 %, repetidor/mesh) → registrar
-      BSSID/canal/RSSI conectados y fijar el BSSID más fuerte.
-   2. `esp_mqtt_client_publish` se bloquea con el socket detenido → revisar enqueue/outbox y
-      timeouts de red.
-   3. Arreglar el watchdog de telemetría para que no dependa del estado de MQTT.
-   4. Solo después, el ahorro de energía del Wi-Fi en el perfil de la Pi.
-
-   Repetir la prueba limpia de 10 min.
-b. Captura del dashboard con los dos nodos reales en la Pi → `docs/04-testing/evidence/`.
-c. Diagramas de conexión, si no están hechos. Deben mostrar el **buzzer en GPIO33** (ESP32). El prompt S4 está en el
-   documento del Project de claude.ai `claude/MP2_PROMPTS.md`.
-d. ✅ 25-nov: prueba del modo pit hecha (internet de la laptop por Ethernet en vez del tethering; la Pi arranca en pit, comprobado con `sudo reboot`). Opcional pendiente: la prueba de rollback (D del checklist).
-e. Cerrar MP2: (la IP fija ya no hace falta: la Pi arranca en pit); borrar
-   `/etc/sudoers.d/v2v-tests` en la Pi; borrar `C:/Users/joshu/pi-sub.opts`; actualizar §8.
+- Borrar `/etc/sudoers.d/v2v-tests` en la Pi.
+- Borrar `C:/Users/joshu/pi-sub.opts`.
+- Devolver las métricas de ruta/interfaz de la laptop a automático (`-AutomaticMetric Enabled`).
 
 ### Abiertos
 

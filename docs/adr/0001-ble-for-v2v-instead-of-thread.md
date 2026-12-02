@@ -1,6 +1,6 @@
 # ADR-0001: Use BLE for V2V instead of Thread/802.15.4
 
-- **Status:** Accepted (2026-10-14, CONFLICT-001)
+- **Status:** Accepted (2026-10-14, CONFLICT-001). **Partially superseded** by [ADR-0006](0006-ble-advertising-broadcast-for-v2v.md) (2026-12-01): the connection/GATT part. The choice of BLE over Thread stands.
 - **Date:** 2026-09-30
 - **Deciders:** J. A. Chávez Montero, M. A. Mireles González, K. Rincones Partida, J. Santana Renteria
 
