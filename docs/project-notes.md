@@ -4,6 +4,20 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
 ## 2026-12-01
 
+- Node A display changed (Joshua): 16x2 character LCD Radox 870-408 (HD44780-type) with a PCF8574T I2C backpack
+  replaces the SSD1306 OLED, same FC2 bus (J2-18 / J2-20); backpack powered at 3.3 V first. D4 row updated.
+- Node A code (not yet bench-tested): TPS pot on A0 read every pot slot, ADC channel `kADC_CH0` = ASSUMPTION
+  (OPEN-014 still open: SDK acomp/basic shows GPIO_42 = ACOMP channel 0 and adc/software_trigger shows GPIO_46 =
+  `kADC_CH4`; no document maps GPIO to GPADC channel). `APP_TPS_ENABLE` switch; the first ADC conversion after a
+  channel change is discarded (ASSUMPTION). FC2 I2C master in `board/` (SDK `i2c/polling_b2b/master`, 100 kHz,
+  35 ms controller timeout), boot bus scan, HD44780 4-bit driver through the PCF8574 (bit mapping = ASSUMPTION),
+  `lcd_text` formatter in `firmware/common` with unit tests, task `lcd` at priority 0, 4 Hz, changed characters
+  only. Headless Debug build 0 errors / 0 warnings; unit tests 115/115 (MCUXpresso make + `.venv` zig cc).
+- Bench observation 2026-12-01 (board flashed with the LCD-off image, before the channel-change discard): the
+  boot `adc_scan` printed `-30142` on all 8 channels in all 3 passes (ch4 = brake included), so the scan as it
+  was could not identify the TPS channel. No `t=` lines (V2V-PIT was down), so no heap or `tps_raw` figures yet.
+- Speed (D1/D2) integration on node A waits for the S1 commit (`firmware/common/speed_model` + contract changes).
+
 - Phase status: F2 and F4 closed (MP2 delivered 2026-11-25); F5 opened, target 2026-12-02.
 - D1 (decided, approved by Joshua): each node computes its own simulated speed from TPS and brake (throttle accel, brake decel, drag), pure C in `firmware/common` with unit tests, shared by both nodes.
 - D2 (decided): nodes publish `tps_pct`, `speed_kmh`, `odo_m`; the dashboard maps `odo_m` to a position on a drawn track and does not integrate speed.

@@ -62,6 +62,31 @@
 #define APP_ADC_DIAG       0
 #define APP_ADC_DIAG_EVERY 4u
 
+/* ------------------------------------------------------------------------- */
+/* TPS pot (A0, GPIO_42; ADC channel: ASSUMPTION CH0, OPEN-014)               */
+/* ------------------------------------------------------------------------- */
+/** 1 = read the TPS pot every pot slot (brake and TPS channels alternate; the first conversion after each
+ *  channel change is discarded, board_io.c). 0 = brake channel only, the behaviour before this change:
+ *  set 0 if the bench shows the brake reading disturbed by the TPS read. */
+#ifndef APP_TPS_ENABLE
+#define APP_TPS_ENABLE 1
+#endif
+
+/* ------------------------------------------------------------------------- */
+/* LCD dashboard: 16x2 HD44780 with a PCF8574T I2C backpack on FC2 I2C        */
+/* (GPIO_16 SDA, GPIO_17 SCL; hardware/pinout.md)                            */
+/* ------------------------------------------------------------------------- */
+/** 1 = create the "lcd" task at priority 0 (I2C bus scan at start, then the dashboard). 0 = no display code runs. */
+#ifndef APP_ENABLE_LCD
+#define APP_ENABLE_LCD 1
+#endif
+/** Refresh period: 4 Hz (the requirement is 4 Hz or less). Only the characters that changed are rewritten. */
+#define APP_LCD_PERIOD_MS 250u
+/** Wait before retrying a failed LCD init. */
+#define APP_LCD_RETRY_MS 2000u
+/** ASSUMPTION: 384 words (1.5 KB, from the FreeRTOS heap); the task logs its stack high-water mark after the first update. */
+#define APP_LCD_STACK_WORDS 384u
+
 /** Diagnostic only: 1 = do not create the sense task (Wi-Fi/MQTT link measured without the sensor load; no telemetry is published). */
 #define APP_DIAG_NO_SENSE 0
 

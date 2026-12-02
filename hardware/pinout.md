@@ -16,9 +16,9 @@ component_examples/memfault/pin_mux.c GPIO_55 = PIO1_23].
 | Ultrasonic ECHO (HC-SR04) | input | GPIO_50 (port 1, pin 18) | D8, J2-2 | GPIO, `IO_MUX_GPIO50` | 5 V → 2 kΩ / 2.7 kΩ divider ≈ 2.9 V (calc., DEC-011; input-high threshold OPEN-015) | [UM12160 p.19, Table 15] |
 | Temperature (DHT11 DATA) | bidirectional | GPIO_52 (port 1, pin 20) | D9, J2-4 | GPIO, `IO_MUX_GPIO52` (drive low / release as input) | 3.3 V | [UM12160 p.20, Table 15]; [SDK: ctimer/capture/app.h] |
 | Brake pot (pot #1) | analog | GPIO_46 | Pmod J7-3 | `GAU_GPADC0`, `kADC_CH4`, Vref 1.2 V | 0.10–1.00 V calc. (3.3 V → 5.1 kΩ / 2 kΩ pot / 220 Ω, DEC-011) | [SDK: adc/software_trigger/app.h; example_board_readme.md "J7-3(GPIO_46)"] |
-| TPS pot (pot #2, drives the speed simulation) | analog | GPIO_42 | A0 (J4) | ADC, channel **TBD (OPEN-014)** | 0.19–1.03 V calc. (3.3 V → 2.7 kΩ / 1 kΩ pot / 220 Ω, DEC-011) | [UM12160 p.18, Fig. 13 "GPIO_42_ARD_A0"] |
-| OLED SDA (0.96" 128x64 SSD1306, module GME12864) | I2C data | GPIO_16 (port 0, pin 16) | D18/I2C_SDA, J2-18 | FC2 I2C, `FC2_I2C_SDA_ARD`; address **TBD** (bus scan) | 3.3 V | [UM12160 p.20, Table 15] |
-| OLED SCL | I2C clock | GPIO_17 (port 0, pin 17) | D19/I2C_SCL, J2-20 | FC2 I2C, `FC2_I2C_SCL_ARD` | 3.3 V | [UM12160 p.20, Table 15] |
+| TPS pot (pot #2, drives the speed simulation) | analog | GPIO_42 | A0 (J4-2) | ADC, channel **TBD (OPEN-014)**; firmware uses `kADC_CH0` as an ASSUMPTION until the bench confirms it [SDK: acomp/basic readme:40 GPIO_42 = `kACOMP_PosCh0`; adc/software_trigger app.h:16 GPIO_46 = `kADC_CH4`] | 0.19–1.03 V calc. (3.3 V → 2.7 kΩ / 1 kΩ pot / 220 Ω, DEC-011) | [UM12160 p.18, Fig. 13 "GPIO_42_ARD_A0"] |
+| LCD SDA (16x2 character LCD Radox 870-408, HD44780-type, PCF8574T I2C backpack; replaces the OLED, Joshua 2026-12-01) | I2C data | GPIO_16 (port 0, pin 16) | D18/I2C_SDA, J2-18 | FC2 I2C, `IO_MUX_FC2_I2C_16_17`; address **TBD**: 0x27 ASSUMPTION, the firmware uses what the bus scan finds | 3.3 V (backpack at 3.3 V to be tried first, Joshua) | [UM12160 p.20, Table 15]; [SDK: driver_examples/i2c/polling_b2b/master/pin_mux.c:63]; PCF8574 addresses 0x20-0x27 / PCF8574A 0x38-0x3F [PCF8574 data sheet Rev. 5, p.5 Fig 6, Table 4] |
+| LCD SCL | I2C clock | GPIO_17 (port 0, pin 17) | D19/I2C_SCL, J2-20 | FC2 I2C, `IO_MUX_FC2_I2C_16_17`, 100 kHz | 3.3 V | [UM12160 p.20, Table 15] |
 | LED green | output | GPIO_15 (port 0, pin 15) | D3, J1-8 | GPIO, `IO_MUX_GPIO15`, active high (330 Ω to GND) | 3.3 V | [UM12160 p.19, Table 14] |
 | LED yellow | output | GPIO_18 (port 0, pin 18) | D4, J1-10 | GPIO, `IO_MUX_GPIO18`, active high | 3.3 V | [UM12160 p.19, Table 14] (shared with Pmod J7-2, unused) |
 | LED red | output | GPIO_27 (port 0, pin 27) | D5, J1-12 | GPIO, `IO_MUX_GPIO27`, active high | 3.3 V | [UM12160 p.19, Table 14] |
@@ -35,12 +35,14 @@ component_examples/memfault/pin_mux.c GPIO_55 = PIO1_23].
 **Do not use in MP1:** GPIO_11 (D2, shared with SW2 via R220 [UM12160 p.8, Table 4]),
 GPIO_8/9 (D0/D1, FC1), GPIO_6/7 (D10, D13) [UM12160 p.19-20].
 
-OLED: VCC from 3V3_OUT (J3), GND common. The FC2 I2C bus (GPIO_16 / GPIO_17) is shared with the
-on-board P3T1755 temperature sensor and the MCU-Link USB-to-I2C bridge [UM12160 p.15 §2.5;
-p.20 Table 15]; the OLED I2C address is TBD until a bus scan is done.
+LCD (4 pins: GND, VCC, SDA, SCL): VCC from 3V3_OUT (J3) first (Joshua, so the whole bus stays at 3.3 V), GND
+common. The FC2 I2C bus (GPIO_16 / GPIO_17) is shared with the on-board P3T1755 temperature sensor and the
+MCU-Link USB-to-I2C bridge [UM12160 p.15 §2.5; p.20 Table 15]; the LCD address is TBD until a bus scan is
+done. Backpack bit mapping (P0 RS, P1 R/W, P2 E, P3 backlight, P4-P7 D4-D7) is an ASSUMPTION in
+`firmware/rw612-node/drivers/hd44780.h`.
 
 **Power:** 5 V from J3-10 (HC-SR04, buzzer) [UM12160 p.10, Table 6, note 1]; 3.3 V from
-3V3_OUT on J3 (DHT11, pots, OLED; pin 8 is an ASSUMPTION from the Fig. 13 order) [UM12160 p.18];
+3V3_OUT on J3 (DHT11, pots, LCD; pin 8 is an ASSUMPTION from the Fig. 13 order) [UM12160 p.18];
 common GND.
 
 ## Node B — ESP32 (classic, ESP32-WROOM-32 DevKitC-style; exact dev-kit model TBD in `bom.md`)

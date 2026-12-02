@@ -24,6 +24,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "FreeRTOS.h"
 #include "queue.h"
@@ -37,6 +38,8 @@
 #include "dht11.h"
 #include "hcsr04.h"
 #include "leds.h"
+#include "hd44780.h"
+#include "lcd_text.h"
 #include "pot.h"
 #include "tlm_json.h"
 #include "tlm_mqtt.h"
@@ -101,6 +104,7 @@ typedef struct
     float brake_raw_pct;
     float brake_filtered_pct;
     int32_t brake_raw;
+    int32_t tps_raw; /* OPEN-014 / TPS calibration */
     int dht_st;
     uint32_t dht_ok;
     uint32_t dht_cks;
@@ -134,6 +138,11 @@ static uint32_t s_cmd_ok;
 static uint32_t s_cmd_bad;
 static uint32_t s_cmd_dup;
 static uint32_t s_remote_drops;
+
+/* LCD task state, written by the lcd task only, read by the log line. */
+static volatile uint8_t s_lcd_addr;    /* 0 = no display found */
+static volatile uint32_t s_lcd_frames; /* refreshes that rewrote at least one character */
+static volatile uint32_t s_lcd_err;    /* I2C write failures (each forces a re-init and a full rewrite) */
 
 static const tlm_mqtt_config_t s_net_cfg = {
     .node_id     = APP_NODE_ID,
@@ -291,6 +300,7 @@ static void sense_task(void *arg)
     bool dht_busy     = false;
     float dist_cm     = hcsr04_read_cm(); /* first reading before the loop */
     int32_t brake_raw = 0;
+    int32_t tps_raw   = 0;
     int dht_st        = (int)DHT11_BUSY; /* last finished DHT11 attempt; BUSY = none yet */
 
     uint32_t dht_ok = 0u, dht_cks = 0u, dht_to = 0u, dht_nr = 0u;
@@ -404,7 +414,12 @@ static void sense_task(void *arg)
 #else
             (void)diag_slot;
 #endif
-            has_tps = pot_read(&pot_tps, &tps, NULL);
+#if APP_TPS_ENABLE
+            has_tps = pot_read(&pot_tps, &tps, &tps_raw);
+#else
+            (void)pot_tps;
+            has_tps = false; /* TPS off: only the brake channel is converted, as before OPEN-014 */
+#endif
             if (!has_tps)
             {
                 tps = 0.0f; /* TPS is optional: no sensor_ok bit */
@@ -456,6 +471,7 @@ static void sense_task(void *arg)
             snap.brake_filtered_pct    = tlm.brake_pct;
 #endif
             snap.brake_raw             = brake_raw;
+            snap.tps_raw               = tps_raw;
             snap.dht_st                = dht_st;
             snap.dht_ok                = dht_ok;
             snap.dht_cks               = dht_cks;
@@ -504,10 +520,11 @@ static void log_line(const snapshot_t *s, const tlm_mqtt_stats_t *m)
     char nif[48];
     tlm_mqtt_netif_text(nif, sizeof nif);
     (void)snprintf(line, sizeof line,
-                   "t=%u dist=%s temp=%s brake=%s brake_f=%s brake_raw=%d tps=%s alert=%s sev=%s fault=%d"
+                   "t=%u dist=%s temp=%s brake=%s brake_f=%s brake_raw=%d tps=%s tps_raw=%d alert=%s sev=%s fault=%d"
                    " echo_us=%u echo_err=%d dht_st=%d dht_ok=%u dht_cks=%u dht_to=%u dht_nr=%u"
                    " slot_late_max=%u resyncs=%u wf=%d wf_dc=%u mq=%d mq_dc=%u mq_rc=%u pub_ok=%u pub_err=%u sen_ok=%u sen_err=%u"
                    " al_drop=%u heap=%u heap_min=%u rssi=%d rem=%s sub=%u cmd_rx=%u cmd_ok=%u cmd_bad=%u cmd_dup=%u cmd_qd=%u"
+                   " lcd=0x%02x lcd_fr=%u lcd_err=%u"
 #if APP_ADC_DIAG
                    " adc_vref=%d adc_vbat=%d adc_vss=%d"
 #endif
@@ -515,7 +532,8 @@ static void log_line(const snapshot_t *s, const tlm_mqtt_stats_t *m)
                    (unsigned)s->ts_ms, fmt1(b_dist, sizeof b_dist, s->distance_cm),
                    s->temp_valid ? fmt1(b_temp, sizeof b_temp, s->temp_c) : "NA",
                    fmt1(b_brake, sizeof b_brake, s->brake_raw_pct), fmt1(b_brake_f, sizeof b_brake_f, s->brake_filtered_pct),
-                   (int)s->brake_raw, s->has_tps ? fmt1(b_tps, sizeof b_tps, s->tps_pct) : "NA", alert_name(s->alert_type),
+                   (int)s->brake_raw, s->has_tps ? fmt1(b_tps, sizeof b_tps, s->tps_pct) : "NA", (int)s->tps_raw,
+                   alert_name(s->alert_type),
                    severity_name(s->alert_sev), s->sensor_fault ? 1 : 0, s->echo_us, s->echo_err, s->dht_st,
                    (unsigned)s->dht_ok, (unsigned)s->dht_cks, (unsigned)s->dht_to, (unsigned)s->dht_nr,
                    (unsigned)s->slot_late_max_ms, (unsigned)s->slot_resyncs, tlm_mqtt_wifi_up() ? 1 : 0,
@@ -526,6 +544,7 @@ static void log_line(const snapshot_t *s, const tlm_mqtt_stats_t *m)
                    s->rem_active ? severity_name(s->rem_sev) : "-",
                    (unsigned)m->sub_ok, (unsigned)m->cmd_rx, (unsigned)s_cmd_ok, (unsigned)s_cmd_bad, (unsigned)s_cmd_dup,
                    (unsigned)(m->cmd_q_drop + s_remote_drops),
+                   (unsigned)s_lcd_addr, (unsigned)s_lcd_frames, (unsigned)s_lcd_err,
 #if APP_ADC_DIAG
                    (int)s->adc_int[0], (int)s->adc_int[1], (int)s->adc_int[2],
 #endif
@@ -711,6 +730,146 @@ static void tlm_task(void *arg)
 }
 
 /* ------------------------------------------------------------------------- */
+/* lcd task: 16x2 HD44780 via PCF8574 (priority 0, never blocks the sense task) */
+/* ------------------------------------------------------------------------- */
+
+#if APP_ENABLE_LCD
+/**
+ * Log every 7-bit address that ACKs (0x08..0x77; the bus also holds the on-board P3T1755 and the MCU-Link
+ * bridge) and pick the LCD backpack: HD44780_PCF_ADDR_DEFAULT (0x27, ASSUMPTION) if it answers, else the first
+ * PCF8574/PCF8574A address found. Returns 0 when there is none.
+ */
+static uint8_t i2c_scan_pick_lcd(void)
+{
+    char line[160];
+    unsigned found = 0u;
+    uint8_t pick   = 0u;
+    int len        = snprintf(line, sizeof line, "i2c_scan:");
+    for (uint8_t a = 0x08u; a <= 0x77u; a++)
+    {
+        if (!board_i2c_probe(a))
+        {
+            continue;
+        }
+        found++;
+        if ((len > 0) && ((size_t)len < sizeof line))
+        {
+            len += snprintf(&line[len], sizeof line - (size_t)len, " 0x%02x", (unsigned)a);
+        }
+        if ((a == HD44780_PCF_ADDR_DEFAULT) || ((pick == 0u) && hd44780_is_pcf_addr(a)))
+        {
+            pick = (pick == HD44780_PCF_ADDR_DEFAULT) ? pick : a;
+        }
+    }
+    if ((len > 0) && ((size_t)len < sizeof line))
+    {
+        (void)snprintf(&line[len], sizeof line - (size_t)len, " (%u found, lcd=0x%02x)", found, (unsigned)pick);
+    }
+    board_log("%s", line);
+    return pick;
+}
+
+static void lcd_delay_ms(uint32_t ms)
+{
+    vTaskDelay(pdMS_TO_TICKS(ms) + 1u); /* +1 tick: at least @p ms even if the tick is about to change */
+}
+
+/** Rewrite only the runs of characters that differ between @p shown and @p want (row @p row). */
+static bool lcd_update_row(uint8_t row, char *shown, const char *want, uint32_t *chars)
+{
+    size_t from = 0u;
+    size_t st;
+    size_t n;
+    while (lcd_text_next_run(shown, want, LCD_TEXT_COLS, from, &st, &n))
+    {
+        if (!hd44780_set_cursor(row, (uint8_t)st) || !hd44780_write(&want[st], n))
+        {
+            return false;
+        }
+        (void)memcpy(&shown[st], &want[st], n);
+        *chars += (uint32_t)n;
+        from = st + n;
+    }
+    return true;
+}
+
+static void lcd_task(void *arg)
+{
+    (void)arg;
+    static char shown[LCD_TEXT_ROWS][LCD_TEXT_BUF]; /* what the LCD holds */
+    static char want[LCD_TEXT_ROWS][LCD_TEXT_BUF];
+
+    uint8_t addr = i2c_scan_pick_lcd();
+    if (addr == 0u)
+    {
+        board_log("%s", "lcd: no PCF8574 backpack on the bus, task ends (node keeps running)");
+        vTaskDelete(NULL);
+    }
+    s_lcd_addr = addr;
+
+    bool need_init  = true;
+    TickType_t last = xTaskGetTickCount();
+    for (;;)
+    {
+        if (need_init)
+        {
+            if (!hd44780_init(addr, lcd_delay_ms))
+            {
+                s_lcd_err++;
+                vTaskDelay(pdMS_TO_TICKS(APP_LCD_RETRY_MS));
+                last = xTaskGetTickCount();
+                continue;
+            }
+            /* The display is clear (all spaces) after init. */
+            for (unsigned r = 0u; r < LCD_TEXT_ROWS; r++)
+            {
+                (void)memset(shown[r], ' ', LCD_TEXT_COLS);
+                shown[r][LCD_TEXT_COLS] = '\0';
+            }
+            need_init = false;
+            board_log("lcd: HD44780 via PCF8574 at 0x%02x ready", (unsigned)addr);
+        }
+
+        snapshot_t s;
+        lcd_dash_t d = {0};
+        d.alert_type = V2V_ALERT_NONE;
+        if (xQueuePeek(s_snap_q, &s, 0) == pdTRUE)
+        {
+            d.tps_valid   = s.has_tps;
+            d.tps_pct     = s.tps_pct;
+            d.brake_valid = (s.sensor_ok & ALERT_SENSOR_BRAKE) != 0u;
+            d.brake_pct   = s.brake_pct; /* filtered value, the one alert_evaluate() uses */
+            d.alert_type  = s.alert_type;
+            d.speed_valid = false; /* speed_model: goal 2, after S1 lands */
+        }
+        lcd_text_line1(want[0], &d);
+        lcd_text_line2(want[1], &d);
+
+        uint32_t chars = 0u;
+        bool ok        = lcd_update_row(0u, shown[0], want[0], &chars) && lcd_update_row(1u, shown[1], want[1], &chars);
+        if (!ok)
+        {
+            s_lcd_err++;
+            need_init = true; /* unknown display state: init again and rewrite everything */
+        }
+        else if (chars > 0u)
+        {
+            if (s_lcd_frames++ == 0u)
+            {
+                /* vTaskGetInfo needs configUSE_TRACE_FACILITY (already used by log_task_priorities);
+                 * uxTaskGetStackHighWaterMark is compiled out (INCLUDE_uxTaskGetStackHighWaterMark 0). */
+                TaskStatus_t ts;
+                vTaskGetInfo(NULL, &ts, pdTRUE, eRunning);
+                board_log("lcd: first update sent, stack high-water free=%u words of %u",
+                          (unsigned)ts.usStackHighWaterMark, (unsigned)APP_LCD_STACK_WORDS);
+            }
+        }
+        vTaskDelayUntil(&last, pdMS_TO_TICKS(APP_LCD_PERIOD_MS));
+    }
+}
+#endif
+
+/* ------------------------------------------------------------------------- */
 
 int main(void)
 {
@@ -742,6 +901,7 @@ int main(void)
 #endif
 
     alert_cmd_dedupe_init(&s_dedupe);
+    board_log("heap: before tasks free=%u", (unsigned)xPortGetFreeHeapSize());
     s_snap_q   = xQueueCreate(1, sizeof(snapshot_t));
     s_alert_q  = xQueueCreate(APP_ALERT_QUEUE_LEN, sizeof(alert_event_t));
     s_remote_q = xQueueCreate(APP_REMOTE_QUEUE_LEN, sizeof(alert_cmd_t));
@@ -758,6 +918,17 @@ int main(void)
     }
     board_log("boot: sense prio=%u tlm prio=%u heap_free=%u", (unsigned)APP_SENSE_PRIO, (unsigned)APP_TLM_PRIO,
               (unsigned)xPortGetFreeHeapSize());
+#if APP_ENABLE_LCD
+    /* Created last so the heap line above is the "before LCD" figure. Priority 0 (tskIDLE_PRIORITY): it runs only
+     * when every other task is blocked, so its blocking I2C writes never delay tlm or the Wi-Fi tasks (time
+     * slicing is off, FreeRTOSConfig.h:57). The sense task never waits for it. */
+    if (xTaskCreate(lcd_task, "lcd", APP_LCD_STACK_WORDS, NULL, tskIDLE_PRIORITY, NULL) != pdPASS)
+    {
+        board_log("%s", "lcd: task creation failed (heap?), node keeps running without the display");
+    }
+    board_log("heap: after lcd task free=%u (stack %u words)", (unsigned)xPortGetFreeHeapSize(),
+              (unsigned)APP_LCD_STACK_WORDS);
+#endif
 
     vTaskStartScheduler();
 

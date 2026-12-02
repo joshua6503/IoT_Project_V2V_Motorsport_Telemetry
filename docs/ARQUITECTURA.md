@@ -67,7 +67,7 @@ al gateway en la Raspberry Pi, con dashboard en vivo.
 | D1 (1-dic) | **Decidida** (aprobada por Joshua 2026-12-01). Cada nodo calcula su propia velocidad simulada a partir de TPS y freno con un modelo simple (aceleración por acelerador, desaceleración por freno, arrastre), en C puro en `firmware/common/` con pruebas unitarias, compartido por los dos nodos |
 | D2 (1-dic) | **Decidida** (aprobada por Joshua 2026-12-01). Los nodos publican `tps_pct`, `speed_kmh` y `odo_m` (distancia recorrida); el dashboard mapea `odo_m` a una posición en una pista dibujada. El dashboard no integra la velocidad |
 | D3 (1-dic) | **Decidida** (aprobada por Joshua 2026-12-01). El V2V por BLE usa advertising en broadcast (cada nodo anuncia sus eventos y escanea los del otro), sin conexión GATT. Ver ADR-0006 |
-| D4 (1-dic) | **Decidida** (aprobada por Joshua 2026-12-01). Pantalla OLED 0.96" 128x64 SSD1306 I2C (módulo GME12864). Nodo A ahora; nodo B cuando se compre la segunda unidad |
+| D4 (1-dic) | **Decidida** (aprobada por Joshua 2026-12-01). Pantalla OLED 0.96" 128x64 SSD1306 I2C (módulo GME12864). Nodo A ahora; nodo B cuando se compre la segunda unidad. **Cambiada para el nodo A** (Joshua, 2026-12-01): LCD de caracteres 16x2 Radox 870-408 (tipo HD44780) con mochila I2C PCF8574T, mismo bus FC2 (J2-18 SDA, J2-20 SCL); la mochila se prueba primero a 3.3 V. El nodo B no cambia en esta decisión |
 | D5 (1-dic) | **RECHAZADA** (Joshua, 2026-12-01): no hay respaldo solo-BLE. Wi-Fi y BLE deben correr a la vez en la RW612, con base en el ejemplo del SDK `coex_wifi_edgefast` |
 | DEC-001 | Base RW612 = `hello_world`, superloop bare-metal. **Reemplazada por DEC-012 para MP2** |
 | DEC-002 | Sensores MP1: HC-SR04, DHT11, pot de freno, pot de TPS (opcional), LEDs, buzzer |
@@ -104,7 +104,7 @@ MP2 se entregó el **25-nov-2026**. Fecha objetivo de F5: **2-dic-2026**.
 | F2 ESP32 publicando por Wi-Fi/MQTT | | 23–24 nov | ✅ 25-nov (MP2): en pit 925/925 msgs en 3 min |
 | F3 RW612 publicando por Wi-Fi/MQTT (base: ejemplo wifi del SDK / práctica 3) | | 23–25 nov | ✅ hecha (rw612-a) |
 | F4 Demo MP2 + diagramas de conexión | Dashboard MP2 en Python con comandos (DEC-013..015) | 24–25 nov | ✅ 25-nov: MP2 entregado, ambos nodos publican por Wi-Fi a Mosquitto en la Pi en modo pit, con ACL y dashboard Python con comandos y reenvío |
-| F5 Simulación de velocidad + pista + pantallas + sensores del nodo B + V2V BLE | Velocidad simulada (D1), `odo_m` y pista en el dashboard (D2), OLED (D4), sensores del nodo B, V2V BLE por advertising con Wi-Fi + BLE a la vez en la RW612 (D3, D5, ADR-0006) | 1–2 dic | en curso (decisiones D1–D5 del 1-dic) |
+| F5 Simulación de velocidad + pista + pantallas + sensores del nodo B + V2V BLE | Velocidad simulada (D1), `odo_m` y pista en el dashboard (D2), pantalla (D4: LCD 16x2 en el nodo A), sensores del nodo B, V2V BLE por advertising con Wi-Fi + BLE a la vez en la RW612 (D3, D5, ADR-0006) | 1–2 dic | en curso (decisiones D1–D5 del 1-dic) |
 | F6 Roadmap mesh (Thread/802.15.4) para la presentación en NXP | | después de MP2 | pendiente |
 
 MP2 se calificó con los dos nodos publicando directo al broker por Wi-Fi. El BLE V2V forma

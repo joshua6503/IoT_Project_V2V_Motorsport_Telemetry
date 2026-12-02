@@ -179,8 +179,9 @@ Steps for a new checkout (SDK 26.06.00, MCUXpresso IDE 25.6.136):
 3. In `V2V_IOT\wifi_mqtt\source\mcux_config.h` change `DEBUG_CONSOLE_SYNCHRONIZATION_MODE` from `0` to `1`.
    Reason: the example uses the bare-metal console lock (`0`), but here the `tlm` task and the lwIP thread both
    print; the coexistence examples use `1` (FreeRTOS lock, `boards/frdmrw612/coex_examples/coex_wifi_peripheral_ht/mcux_config.h:23`).
-4. Copy `fsl_adc.c/.h` and `fsl_ctimer.c/.h` from `C:\nxp\SDK_RW612\devices\RW612\drivers\` into `V2V_IOT\wifi_mqtt\drivers\`
-   (the `wifi_mqtt` manifest does not include them).
+4. Copy `fsl_adc.c/.h`, `fsl_ctimer.c/.h` and `fsl_i2c.c/.h` from `C:\nxp\SDK_RW612\devices\RW612\drivers\` into
+   `V2V_IOT\wifi_mqtt\drivers\` (the `wifi_mqtt` manifest does not include them; `fsl_i2c` is for the LCD, and without
+   it `board_io.c` compiles the I2C functions as "no bus" stubs).
 5. Create `app\net_config.h` (above).
 6. IDE -> *File -> Import -> Existing Projects into Workspace* -> select `V2V_IOT\wifi_mqtt` (do **not** copy into the workspace).
 
@@ -257,6 +258,28 @@ Since DEC-013 the line also carries `heap_min` (true minimum-ever free heap, `xP
 `rem= sub= cmd_rx= cmd_ok= cmd_bad= cmd_dup= cmd_qd=` before `ip=` (see [Dashboard commands](#mp2-dashboard-commands-dec-013)).
 With `APP_ADC_DIAG 1` (default 0) it adds `adc_vref= adc_vbat= adc_vss=`, raw conversions of the ADC's own internal sources.
 `APP_DIAG_NO_SENSE 1` (default 0) does not create the sense task, to measure the Wi-Fi link without the sensor load.
+Since the LCD work (2026-12-01) the line also carries `tps_raw=` after `tps=` (TPS calibration, OPEN-014) and
+`lcd=0x.. lcd_fr= lcd_err=` after `cmd_qd=` (LCD address, refreshes that rewrote characters, I2C errors).
+
+### TPS on A0 and 16x2 LCD (F5)
+
+- **TPS pot** (A0 = J4-2, GPIO_42): read every 50 ms pot slot with `APP_TPS_ENABLE 1` (`app/app_config_mp2.h`).
+  ADC channel `kADC_CH0` is an **ASSUMPTION** (OPEN-014, sources in `board/board_pins.h`) until the bench confirms it.
+  Brake (CH4) and TPS (CH0) now alternate, so `adc_convert()` discards the first conversion after a channel change
+  (ASSUMPTION: the boot scan, which switches channel on every read, printed the same value on all 8 channels on
+  2026-12-01). If the brake reading changes when the TPS pot moves, set `APP_TPS_ENABLE 0` (brake only, as before).
+  Calibrate `APP_POT_TPS_RAW_MIN/MAX` (`app/app_config.h`) from `tps_raw` at both pot ends, as for the brake.
+- **LCD**: 16x2 HD44780-type (Radox 870-408) with a PCF8574T backpack on FC2 I2C (J2-18 SDA, J2-20 SCL, 100 kHz,
+  controller timeout 35 ms). Task `lcd`, priority 0 (`tskIDLE_PRIORITY`: runs only when every other task is blocked),
+  refresh every `APP_LCD_PERIOD_MS` 250 ms, rewriting only the characters that changed. At start it logs
+  `i2c_scan: 0x.. (n found, lcd=0x..)`: it uses 0x27 if present (ASSUMPTION), else the first PCF8574 (0x20-0x27) or
+  PCF8574A (0x38-0x3F) address. `APP_ENABLE_LCD 0` removes the task.
+  - Line 1 `VEL  123 km/h` (`VEL  --- km/h` until the speed model is integrated); line 2 `T45  B12  OK`
+    (TPS %, filtered brake %, alert: OK, MANUAL, HBRAKE, OBSTCL, OVTEMP). Format: `firmware/common/lcd_text.c` (unit tests).
+  - Driver `drivers/hd44780.c`: 4-bit mode through the expander; the expander bit mapping (P0 RS, P1 R/W, P2 E,
+    P3 backlight, P4-P7 D4-D7) is an **ASSUMPTION** in `drivers/hd44780.h`; change it there if the LCD shows garbage.
+  - Boot lines for the heap budget: `heap: before tasks free=`, `boot: ... heap_free=`, `heap: after lcd task free=`
+    and, after the first update, `lcd: first update sent, stack high-water free=<words> of 384`.
 
 ### F3 measurements (2026-11-23, iPhone hotspot, broker on the laptop)
 

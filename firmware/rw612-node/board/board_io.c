@@ -18,6 +18,17 @@
 #include "fsl_debug_console.h"
 #include "fsl_gpio.h"
 #include "fsl_io_mux.h"
+/* I2C is optional per project: the MP2 wifi_mqtt project has fsl_i2c.c/.h (README step 4); the MP1
+ * hello_world project does not, and there the board_i2c_*() functions report "no bus". */
+#if defined(__has_include)
+#if __has_include("fsl_i2c.h")
+#include "fsl_i2c.h"
+#define BOARD_HAS_I2C 1
+#endif
+#endif
+#ifndef BOARD_HAS_I2C
+#define BOARD_HAS_I2C 0
+#endif
 #include "fsl_power.h"
 #include "fsl_reset.h"
 
@@ -217,22 +228,10 @@ static uint32_t s_adc_source = BOARD_ADC_SOURCE_NONE;
 static uint32_t s_adc_last_raw32;
 static uint8_t s_adc_last_fifo;
 
-/* Flow of adc_software_trigger.c:84-104: scan channel set once, then per sample
+/* One conversion on the programmed channel. Flow of adc_software_trigger.c:84-104:
  * DoSoftwareTrigger -> wait for data -> GetConversionResult -> StopConversion. */
-static bool adc_convert(adc_channel_source_t source, int32_t *raw)
+static bool adc_convert_once(uint32_t *raw32_out, uint8_t *fifo_out)
 {
-    if (!s_adc_ok || (raw == NULL))
-    {
-        return false;
-    }
-
-    /* The example programs the scan channel once; do it again only when the channel changes. */
-    if ((uint32_t)source != s_adc_source)
-    {
-        ADC_SetScanChannel(BOARD_ADC_BASE, kADC_ScanChannel0, source);
-        s_adc_source = (uint32_t)source;
-    }
-
     /* Drop stale results (calibration, previous channel) so the read below is this conversion's.
      * TODO(tutor): confirm that reading ADC_REG_RESULT pops one FIFO entry (RM00278 22.1.16). */
     for (uint32_t i = 0u; (i < BOARD_ADC_FLUSH_MAX) && (ADC_GetFifoDataCount(BOARD_ADC_BASE) > 0U); i++)
@@ -251,15 +250,49 @@ static bool adc_convert(adc_channel_source_t source, int32_t *raw)
         if ((board_time_us() - t0) > BOARD_ADC_TIMEOUT_US)
         {
             ADC_StopConversion(BOARD_ADC_BASE);
+            return false;
+        }
+    }
+
+    *raw32_out = ADC_GetConversionResult(BOARD_ADC_BASE);
+    *fifo_out  = fifo;
+    ADC_ClearStatusFlags(BOARD_ADC_BASE, kADC_DataReadyRawFlag | kADC_DataReadyInterruptFlag);
+    ADC_StopConversion(BOARD_ADC_BASE);
+    return true;
+}
+
+static bool adc_convert(adc_channel_source_t source, int32_t *raw)
+{
+    if (!s_adc_ok || (raw == NULL))
+    {
+        return false;
+    }
+
+    uint32_t raw32 = 0u;
+    uint8_t fifo   = 0u;
+
+    /* The example programs the scan channel once; here it is reprogrammed only when the channel changes
+     * (brake CH4 and TPS CH0 alternate every pot slot since the TPS is read). ASSUMPTION, to check on the
+     * bench: the first conversion after a channel change may still reflect the previous input (the boot
+     * scan, which changes channel before every read, printed the same value on all 8 channels). That
+     * conversion is converted and discarded, so brake readings cannot depend on the TPS read. */
+    if ((uint32_t)source != s_adc_source)
+    {
+        ADC_SetScanChannel(BOARD_ADC_BASE, kADC_ScanChannel0, source);
+        s_adc_source = (uint32_t)source;
+        if (!adc_convert_once(&raw32, &fifo))
+        {
             s_adc_last_fifo  = 0u;
             s_adc_last_raw32 = 0u;
             return false;
         }
     }
-
-    uint32_t raw32 = ADC_GetConversionResult(BOARD_ADC_BASE);
-    ADC_ClearStatusFlags(BOARD_ADC_BASE, kADC_DataReadyRawFlag | kADC_DataReadyInterruptFlag);
-    ADC_StopConversion(BOARD_ADC_BASE);
+    if (!adc_convert_once(&raw32, &fifo))
+    {
+        s_adc_last_fifo  = 0u;
+        s_adc_last_raw32 = 0u;
+        return false;
+    }
 
     s_adc_last_fifo  = fifo;
     s_adc_last_raw32 = raw32;
@@ -292,11 +325,7 @@ bool board_adc_read_raw(board_adc_t ch, int32_t *raw)
         case BOARD_ADC_BRAKE:
             return adc_convert(BOARD_ADC_CH_BRAKE, raw);
         case BOARD_ADC_TPS:
-#if APP_ENABLE_SHIFT_LIGHT
-            return adc_convert(BOARD_ADC_CH_TPS, raw);
-#else
-            return false; /* TPS channel TBD (OPEN-014); not needed without the shift light */
-#endif
+            return adc_convert(BOARD_ADC_CH_TPS, raw); /* channel: ASSUMPTION, see board_pins.h (OPEN-014) */
         default:
             return false;
     }
@@ -497,6 +526,97 @@ static void tone_init(void)
 /* API: utilities/debug_console/fsl_debug_console.h -> DbgConsole_Vprintf    */
 /* ------------------------------------------------------------------------- */
 
+/* ------------------------------------------------------------------------- */
+/* I2C master (FLEXCOMM2) — driver_examples/i2c/polling_b2b/master:          */
+/* hardware_init.c (CLOCK_AttachClk(kSFRO_to_FLEXCOMM2)), pin_mux.c:63       */
+/* (IO_MUX_FC2_I2C_16_17), i2c_polling_b2b_master.c:84-90 (GetDefaultConfig, */
+/* baud, I2C_MasterInit with CLOCK_GetFlexCommClkFreq(2U)).                  */
+/* API: fsl_i2c.h -> I2C_MasterGetDefaultConfig, I2C_MasterInit,              */
+/*      I2C_MasterTransferBlocking, I2C_MasterStop                           */
+/* ------------------------------------------------------------------------- */
+
+#if BOARD_HAS_I2C
+
+static bool s_i2c_ok;
+
+static void i2c_init(void)
+{
+    CLOCK_AttachClk(BOARD_I2C_CLK_ATTACH);
+    IO_MUX_SetPinMux(BOARD_I2C_MUX);
+
+    i2c_master_config_t cfg;
+    I2C_MasterGetDefaultConfig(&cfg);
+    cfg.baudRate_Bps = BOARD_I2C_BAUD_HZ;
+    /* The default config waits forever on a stuck bus (enableTimeout false, I2C_RETRY_TIMES 0:
+     * fsl_i2c.c:223-224, fsl_i2c.h:35-36). Enable the controller's own timeout with the default
+     * 35 ms so a held-low SCL returns an error instead of hanging the caller. */
+    cfg.enableTimeout = true;
+    I2C_MasterInit(BOARD_I2C_BASE, &cfg, CLOCK_GetFlexCommClkFreq(BOARD_I2C_FC_ID));
+    s_i2c_ok = true;
+}
+
+bool board_i2c_probe(uint8_t addr7)
+{
+    if (!s_i2c_ok || (addr7 > 0x7Fu))
+    {
+        return false;
+    }
+    /* Start + address(W), no data. On an address NAK the driver sends the stop itself
+     * (fsl_i2c.c I2C_MasterCheckStartResponse); on an ACK nothing else is sent, so stop here. */
+    i2c_master_transfer_t xfer = {0};
+    xfer.slaveAddress          = addr7;
+    xfer.direction             = kI2C_Write;
+    xfer.flags                 = kI2C_TransferDefaultFlag;
+    status_t st                = I2C_MasterTransferBlocking(BOARD_I2C_BASE, &xfer);
+    if (st == kStatus_Success)
+    {
+        (void)I2C_MasterStop(BOARD_I2C_BASE);
+        return true;
+    }
+    return false;
+}
+
+bool board_i2c_write(uint8_t addr7, uint8_t prefix, const uint8_t *data, size_t len)
+{
+    if (!s_i2c_ok || (addr7 > 0x7Fu) || (data == NULL) || (len == 0u))
+    {
+        return false;
+    }
+    /* start + address(W) + prefix + data + stop (the example's "subAddress + data buffer" pattern,
+     * i2c_polling_b2b_master.c:93-109, done in one call). */
+    i2c_master_transfer_t xfer = {0};
+    xfer.slaveAddress          = addr7;
+    xfer.direction             = kI2C_Write;
+    xfer.subaddress            = prefix;
+    xfer.subaddressSize        = 1u;
+    xfer.data                  = (void *)(uintptr_t)data; /* the driver does not write through it */
+    xfer.dataSize              = len;
+    xfer.flags                 = kI2C_TransferDefaultFlag;
+    return I2C_MasterTransferBlocking(BOARD_I2C_BASE, &xfer) == kStatus_Success;
+}
+
+#else /* !BOARD_HAS_I2C */
+
+static void i2c_init(void)
+{
+}
+
+bool board_i2c_probe(uint8_t addr7)
+{
+    (void)addr7;
+    return false;
+}
+
+bool board_i2c_write(uint8_t addr7, uint8_t prefix, const uint8_t *data, size_t len)
+{
+    (void)addr7;
+    (void)prefix;
+    (void)data;
+    (void)len;
+    return false;
+}
+#endif /* BOARD_HAS_I2C */
+
 void board_log(const char *fmt, ...)
 {
     va_list args;
@@ -527,4 +647,5 @@ void board_init_all(void)
     timebase_init();
     adc_init();
     tone_init();
+    i2c_init();
 }

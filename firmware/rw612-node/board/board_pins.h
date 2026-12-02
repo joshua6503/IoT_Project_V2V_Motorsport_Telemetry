@@ -79,12 +79,29 @@
 /* ------------------------------------------------------------------------- */
 #define BOARD_ADC_BASE     GAU_GPADC0 /* [SDK: adc/software_trigger/app.h] */
 #define BOARD_ADC_CH_BRAKE kADC_CH4   /* GPIO_46, Pmod J7-3 [SDK: adc/software_trigger/app.h, example_board_readme.md] */
-#if APP_ENABLE_SHIFT_LIGHT
-/* TPS on Arduino A0 (GPIO_42): ADC channel unknown — run the boot scan (OPEN-014). */
-#ifndef BOARD_ADC_CH_TPS
-#error "TBD: BOARD_ADC_CH_TPS — ADC channel of GPIO_42 / A0 (OPEN-014)"
-#endif
-#endif
+/* TPS on Arduino A0 (GPIO_42, J4-2). ASSUMPTION (OPEN-014, pending the boot ADC scan on the bench):
+ * GPADC channel 0. No document gives a GPIO -> GPADC table; inferred from:
+ *  - GPIO_42 (J4-2) is ACOMP positive channel 0 [SDK: driver_examples/acomp/basic/example_board_readme.md:40,
+ *    app.h EXAMPLE_ACOMP_POS_CHANNEL kACOMP_PosCh0];
+ *  - GPIO_46 (J7-3) is kADC_CH4 [SDK: driver_examples/adc/software_trigger/app.h:16, example_board_readme.md:37],
+ *    so GPIO_(42+n) = channel n fits both;
+ *  - GPIO42-50 are the pins muxed with the GAU analog block [SDK: demo_apps/hello_world/board.c:439-441];
+ *  - GPADC single-ended inputs gpadc_ch[0..7] vs vssa [RM00278 §22, p.525-526]. */
+#define BOARD_ADC_CH_TPS kADC_CH0
+
+/* ------------------------------------------------------------------------- */
+/* I2C master on FLEXCOMM2 — SDA GPIO_16 (J2-18), SCL GPIO_17 (J2-20).        */
+/* Shared with the on-board P3T1755 and the MCU-Link I2C bridge [UM12160 p.15  */
+/* §2.5; p.20 Table 15]. Example: driver_examples/i2c/polling_b2b/master       */
+/* (pin_mux.c:63 IO_MUX_FC2_I2C_16_17, hardware_init.c kSFRO_to_FLEXCOMM2,     */
+/* app.h:15-16 I2C2 / CLOCK_GetFlexCommClkFreq(2U), i2c_polling_b2b_master.c:23 */
+/* I2C_BAUDRATE 100000U).                                                     */
+/* ------------------------------------------------------------------------- */
+#define BOARD_I2C_BASE       I2C2
+#define BOARD_I2C_FC_ID      2U
+#define BOARD_I2C_MUX        IO_MUX_FC2_I2C_16_17
+#define BOARD_I2C_CLK_ATTACH kSFRO_to_FLEXCOMM2
+#define BOARD_I2C_BAUD_HZ    100000U
 
 /* ------------------------------------------------------------------------- */
 /* Free-running microsecond timebase — CTIMER1 from SFRO 16 MHz (DEC-007).   */

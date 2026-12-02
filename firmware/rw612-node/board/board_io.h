@@ -9,6 +9,7 @@
 #define BOARD_IO_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -112,6 +113,20 @@ void board_delay_us(uint32_t us);
 void board_tone_start(uint32_t freq_hz);
 /** Stop the square wave. */
 void board_tone_stop(void);
+
+/**
+ * @brief I2C master (FLEXCOMM2, 100 kHz): is a device answering at 7-bit address @p addr7?
+ *
+ * Blocking, polling. The bus is shared with the on-board P3T1755 and the MCU-Link bridge; call the
+ * I2C functions from one task only. A stuck bus returns false after the controller timeout (35 ms).
+ */
+bool board_i2c_probe(uint8_t addr7);
+
+/**
+ * @brief Blocking write: start, @p addr7 (W), @p prefix, @p len bytes of @p data, stop.
+ * @return false on NAK, timeout, arbitration loss or invalid arguments.
+ */
+bool board_i2c_write(uint8_t addr7, uint8_t prefix, const uint8_t *data, size_t len);
 
 /** printf-style line to the debug console (UART over MCU-Link). */
 void board_log(const char *fmt, ...);
