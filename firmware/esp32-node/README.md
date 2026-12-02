@@ -79,6 +79,22 @@ brake; an invalid input counts as 0 %. The JSON `telemetry` gains `tps_pct`, `te
 tps_pct,speed_kmh,temp_c,distance_cm}` go out at 2 Hz each, one per 100 ms slot, round-robin
 (`speed_kmh` is never `null`). Model parameters are (target, to validate).
 
+## LCD (F5, decision D4)
+
+Node B uses the same display as node A: Radox 870-408 16x2 (HD44780) with a PCF8574T I2C backpack on
+GPIO21 (SDA) / GPIO22 (SCL), 100 kHz. Backpack VCC = 3.3 V so SDA/SCL stay at 3.3 V; the LCD's own pin 2 (VDD)
+is cut from the backpack VCC and fed 5 V from VIN (hand modification, **pending bench check**).
+
+- Library: **hd44780** (Bill Perry), class `hd44780_I2Cexp`: maintained, detects the PCF8574 pin mapping
+  of unknown backpacks by itself, plain `Wire` calls, reports a missing display from `begin()`.
+- The address is not assumed: at boot the task scans 0x20-0x27 and 0x38-0x3F, logs every answer
+  (`[lcd] i2c device at 0x..`) and uses the first one (0x27 expected, ASSUMPTION). No answer: the task ends and
+  the node keeps running.
+- Text: the same two lines as node A through `lcd_text` (synced into `src/` by `tools/sync_protocol.py`);
+  only the changed character runs are rewritten. Own task at `LCD_PERIOD_MS` (250 ms = 4 Hz), so `loop()`
+  and the MQTT path never wait for I2C. An I2C error re-initialises the display after 2 s.
+- `LCD_ENABLE 0` in `config.h` removes the LCD code and the library dependency.
+
 ## Behaviour
 
 - Brake % from the pot, 20 Hz, fed to `alert_evaluate()` (firmware/common): ≥ 70 % and ≥ 150 %/s

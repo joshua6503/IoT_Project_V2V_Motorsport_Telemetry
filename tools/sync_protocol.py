@@ -30,6 +30,9 @@ SOURCES = [
     # Simulated speed and odometer (decision D1); pure C, no includes beyond <stddef.h>.
     Path("firmware/common/include/speed_model.h"),
     Path("firmware/common/src/speed_model.c"),
+    # 16x2 LCD text formatter shared with node A (decision D4); includes v2v_protocol.h.
+    Path("firmware/common/include/lcd_text.h"),
+    Path("firmware/common/src/lcd_text.c"),
 ]
 
 HEADER = (

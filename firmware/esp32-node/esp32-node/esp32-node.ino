@@ -17,6 +17,7 @@
 #include "config.h"
 #include "node_dht.h"
 #include "node_io.h"
+#include "node_lcd.h"
 #include "node_net.h"
 #include "src/alert_logic.h"
 #include "src/alert_pattern.h"
@@ -171,6 +172,17 @@ static void sample_sensors(uint32_t now)
     }
     s_last_alert_type = s_alert.type;
     s_last_alert_sev  = s_alert.severity;
+
+    /* Same two lines as node A (lcd_text); the LCD task refreshes at 4 Hz, this only posts the values. */
+    lcd_dash_t d    = {};
+    d.speed_valid   = true; /* speed_model output, always valid */
+    d.speed_kmh     = s_speed.speed_kmh;
+    d.tps_valid     = tps_ok;
+    d.tps_pct       = s_tps_pct;
+    d.brake_valid   = brake_ok;
+    d.brake_pct     = s_brake_pct;
+    d.alert_type    = s_alert.type;
+    lcd_post(&d);
 }
 
 /** Append `,"key":<value>` (one decimal) or `,"key":null` to @p b; returns the new length. */
@@ -259,6 +271,7 @@ void setup()
 
     io_init();
     dht_init();
+    lcd_start(); /* no-op with LCD_ENABLE 0 */
 #if defined(BUZZER_SELFTEST) && BUZZER_SELFTEST
     io_buzzer_selftest();
 #endif
