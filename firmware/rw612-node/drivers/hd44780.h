@@ -66,6 +66,15 @@ extern "C" {
 /** true if @p addr7 is a PCF8574 or PCF8574A address [PCF p.5]. */
 bool hd44780_is_pcf_addr(uint8_t addr7);
 
+/** Called around every I2C transfer (e.g. suspend/resume the scheduler); NULL = nothing. */
+typedef void (*hd44780_bus_guard_t)(void);
+
+/**
+ * @brief Optional guard around each I2C transfer. The FC I2C master holds SCL low while it waits for the CPU;
+ *        if the calling task is preempted for longer than the controller timeout mid-transfer, the transfer fails.
+ */
+void hd44780_set_bus_guard(hd44780_bus_guard_t enter, hd44780_bus_guard_t leave);
+
 /** Sleep at least @p ms milliseconds. */
 typedef void (*hd44780_delay_ms_t)(uint32_t ms);
 

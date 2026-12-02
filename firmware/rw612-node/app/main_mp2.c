@@ -808,6 +808,19 @@ static uint8_t i2c_scan_pick_lcd(void)
     return pick;
 }
 
+/* One LCD transfer (6 bytes, about 0.6 ms at 100 kHz) runs with the scheduler suspended: the lcd task has
+ * priority 0, and a preemption longer than the 35 ms I2C controller timeout mid-transfer failed the transfer
+ * (bench 2026-12-02: LCD froze after ~16 s). Interrupts stay enabled. */
+static void lcd_bus_enter(void)
+{
+    vTaskSuspendAll();
+}
+
+static void lcd_bus_leave(void)
+{
+    (void)xTaskResumeAll();
+}
+
 static void lcd_delay_ms(uint32_t ms)
 {
     vTaskDelay(pdMS_TO_TICKS(ms) + 1u); /* +1 tick: at least @p ms even if the tick is about to change */
@@ -845,6 +858,7 @@ static void lcd_task(void *arg)
         vTaskDelete(NULL);
     }
     s_lcd_addr = addr;
+    hd44780_set_bus_guard(lcd_bus_enter, lcd_bus_leave);
 
     bool need_init  = true;
     TickType_t last = xTaskGetTickCount();
@@ -890,6 +904,13 @@ static void lcd_task(void *arg)
         if (!ok)
         {
             s_lcd_err++;
+            if (s_lcd_err <= 5u)
+            {
+                int32_t st;
+                uint32_t rec;
+                board_i2c_diag(&st, &rec);
+                board_log("lcd: I2C write failed, status=%ld, master resets=%lu", (long)st, (unsigned long)rec);
+            }
             need_init = true; /* unknown display state: init again and rewrite everything */
         }
         else if (chars > 0u)

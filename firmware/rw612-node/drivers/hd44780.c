@@ -36,6 +36,28 @@
 static uint8_t s_addr;
 static hd44780_delay_ms_t s_delay;
 static bool s_bl = true;
+static hd44780_bus_guard_t s_enter;
+static hd44780_bus_guard_t s_leave;
+
+void hd44780_set_bus_guard(hd44780_bus_guard_t enter, hd44780_bus_guard_t leave)
+{
+    s_enter = enter;
+    s_leave = leave;
+}
+
+static bool i2c_write_guarded(uint8_t prefix, const uint8_t *data, size_t len)
+{
+    if (s_enter != NULL)
+    {
+        s_enter();
+    }
+    bool ok = board_i2c_write(s_addr, prefix, data, len);
+    if (s_leave != NULL)
+    {
+        s_leave();
+    }
+    return ok;
+}
 
 bool hd44780_is_pcf_addr(uint8_t addr7)
 {
@@ -76,7 +98,7 @@ static void nibble_bytes(uint8_t out[3], uint8_t nib, bool rs)
 /** Send bytes in one I2C write (board_i2c_write sends its prefix byte first). */
 static bool send(const uint8_t *b, size_t n)
 {
-    return (n > 0u) && board_i2c_write(s_addr, b[0], &b[1], (n > 1u) ? (n - 1u) : 0u);
+    return (n > 0u) && i2c_write_guarded(b[0], &b[1], (n > 1u) ? (n - 1u) : 0u);
 }
 
 static bool send_nibble(uint8_t nib, bool rs)
@@ -164,5 +186,5 @@ bool hd44780_backlight(bool on)
 {
     s_bl      = on;
     uint8_t b = port_byte(0u, false, false);
-    return board_i2c_write(s_addr, b, &b, 1u); /* same port value twice; E stays low */
+    return i2c_write_guarded(b, &b, 1u); /* same port value twice; E stays low */
 }

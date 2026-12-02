@@ -141,6 +141,9 @@ bool board_i2c_probe(uint8_t addr7);
  */
 bool board_i2c_write(uint8_t addr7, uint8_t prefix, const uint8_t *data, size_t len);
 
+/** Status code of the last failed board_i2c_write() (fsl status_t) and how many times the master was reset. */
+void board_i2c_diag(int32_t *last_status, uint32_t *recoveries);
+
 /** printf-style line to the debug console (UART over MCU-Link). */
 void board_log(const char *fmt, ...);
 

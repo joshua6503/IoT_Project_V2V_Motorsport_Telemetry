@@ -608,6 +608,9 @@ static void tone_init(void)
 
 static bool s_i2c_ok;
 
+static int32_t s_i2c_last_status;
+static uint32_t s_i2c_recoveries;
+
 static void i2c_init(void)
 {
     CLOCK_AttachClk(BOARD_I2C_CLK_ATTACH);
@@ -661,7 +664,25 @@ bool board_i2c_write(uint8_t addr7, uint8_t prefix, const uint8_t *data, size_t 
     xfer.data                  = (void *)(uintptr_t)data; /* the driver does not write through it */
     xfer.dataSize              = len;
     xfer.flags                 = kI2C_TransferDefaultFlag;
-    return I2C_MasterTransferBlocking(BOARD_I2C_BASE, &xfer) == kStatus_Success;
+    status_t st = I2C_MasterTransferBlocking(BOARD_I2C_BASE, &xfer);
+    if (st != kStatus_Success)
+    {
+        /* RW612 does not define FSL_FEATURE_I2C_TIMEOUT_RECOVERY, so after an event/SCL timeout the driver only
+         * clears the flags (fsl_i2c.c I2C_PendingStatusWait, :424-482) and the master can stay mid-transfer;
+         * on the bench every later transfer then failed (2026-12-02). Reset the master (Deinit + Init). */
+        s_i2c_last_status = (int32_t)st;
+        s_i2c_recoveries++;
+        I2C_MasterDeinit(BOARD_I2C_BASE);
+        i2c_init();
+        return false;
+    }
+    return true;
+}
+
+void board_i2c_diag(int32_t *last_status, uint32_t *recoveries)
+{
+    *last_status = s_i2c_last_status;
+    *recoveries  = s_i2c_recoveries;
 }
 
 #else /* !BOARD_HAS_I2C */
@@ -683,6 +704,12 @@ bool board_i2c_write(uint8_t addr7, uint8_t prefix, const uint8_t *data, size_t 
     (void)data;
     (void)len;
     return false;
+}
+
+void board_i2c_diag(int32_t *last_status, uint32_t *recoveries)
+{
+    *last_status = 0;
+    *recoveries  = 0u;
 }
 #endif /* BOARD_HAS_I2C */
 
