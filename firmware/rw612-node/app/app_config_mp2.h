@@ -27,12 +27,15 @@
 #endif
 
 /* ------------------------------------------------------------------------- */
-/* FreeRTOS tasks. configMAX_PRIORITIES = 5 in the wifi_mqtt base            */
-/* (FreeRTOSConfig.h:45). Wi-Fi driver/core/wlcmgr tasks run at 3, tcpip at  */
-/* 2, timer service at 4 (see README "Priorities").                          */
+/* FreeRTOS tasks. configMAX_PRIORITIES = 10 since F5 BLE (was 5; EdgeFast   */
+/* uses priorities up to 9, docs/ble-v2v-plan.md decision 7). The Wi-Fi OSA  */
+/* priorities are max - x, so Wi-Fi driver/core/wlcmgr moved from 3 to 8 and */
+/* Wi-Fi TX from 2 to 7; tcpip stays 2, timer service is max - 1 = 9          */
+/* (see README "Tasks and priorities"). Relative order kept: sense > Wi-Fi > */
+/* tcpip > tlm > lcd.                                                        */
 /* ------------------------------------------------------------------------- */
-/** Sensor task priority. 4 = above the Wi-Fi tasks (first try). Fallback B: 2 (see README). */
-#define APP_SENSE_PRIO        4u
+/** Sensor task priority. 9 = above the Wi-Fi tasks, equal to the timer service (as 4 was with 5 levels). */
+#define APP_SENSE_PRIO        9u
 #define APP_SENSE_STACK_WORDS 1024u /* ASSUMPTION, check free heap in the log */
 #define APP_SENSE_YIELD_MS    1u    /* the sensor task blocks this long between iterations */
 
@@ -86,6 +89,23 @@
 #define APP_LCD_RETRY_MS 2000u
 /** ASSUMPTION: 384 words (1.5 KB, from the FreeRTOS heap); the task logs its stack high-water mark after the first update. */
 #define APP_LCD_STACK_WORDS 384u
+
+/* ------------------------------------------------------------------------- */
+/* V2V over BLE advertising (F5, ADR-0006, services/v2v_ble.c)               */
+/* ------------------------------------------------------------------------- */
+/** 1 = EdgeFast BLE broadcast + scan (needs the BLE controller image at 0x08540000, README). 0 = no BLE code runs. */
+#ifndef APP_BLE_ENABLE
+#define APP_BLE_ENABLE 1
+#endif
+/** BLE node id of this node (interfaces/README.md: rw612-a = 0x0001). */
+#define APP_BLE_NODE_ID 0x0001u
+/** v2v_ble task: mostly blocked on its queue. Above tlm (1), equal to tcpip (2), below Wi-Fi and sense. */
+#define APP_BLE_PRIO        2u
+#define APP_BLE_STACK_WORDS 1024u /* ASSUMPTION: bt_enable runs here; check the heap/stack lines in the log */
+/** BLE starts after Wi-Fi reports started, or after this timeout without Wi-Fi (BLE never depends on Wi-Fi). */
+#define APP_BLE_WIFI_WAIT_MS 10000u
+/** Gap between Wi-Fi start and the BLE controller start (SDK coex example: 1500, controller_coex_nxp.c:437). */
+#define APP_BLE_AFTER_WIFI_MS 1500u
 
 /** Diagnostic only: 1 = do not create the sense task (Wi-Fi/MQTT link measured without the sensor load; no telemetry is published). */
 #define APP_DIAG_NO_SENSE 0

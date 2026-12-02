@@ -4,6 +4,12 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
 ## 2026-12-02
 
+- F5 BLE step 2, node A: EdgeFast BLE merged into the `wifi_mqtt` base (non-monolithic, `rw61x_sb_ble_a2.bin` at
+  0x08540000, setup in `firmware/rw612-node/README.md`). Bench: `ble: ready`, heap_min 88 KB, V2V alerts work both
+  ways over BLE (A hard_brake -> B, B obstacle/manual -> A, LCD "BLE ..."). Open: node A MQTT publish errors with BLE on
+  (`pub_err` 7171, `mq_dc` 6 in ~10 min). Broker-off test not run (presentation day). Known-good no-BLE image kept
+  outside the repo as fallback.
+
 - F5 BLE step 1, node B on the bench with `BLE_ENABLE 1` + `huge_app` (+ LCD): first run aborted after 24 s (heap
   exhaustion in the Bluedroid scan callback, 24.8 KB free after BLE init). Fix: release classic-BT controller memory and
   start the controller BLE-only before `BLEDevice::init()` (45.6 KB after init, ~32.7 KB steady, min 28.8 KB, flat over

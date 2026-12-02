@@ -42,6 +42,10 @@
 
 #include "board_io.h" /* board_log() only */
 #include "tlm_json.h"
+#include "app_config_mp2.h" /* APP_BLE_ENABLE */
+#if APP_BLE_ENABLE
+#include "v2v_ble.h"
+#endif
 
 #define WIFI_LABEL             "v2v_ap"
 #define WIFI_RETRY_MS          5000u
@@ -170,6 +174,9 @@ bool tlm_mqtt_wifi_join(const tlm_mqtt_config_t *cfg)
         board_log("wifi: WPL_Start failed %d", (int)r);
         return false;
     }
+#if APP_BLE_ENABLE
+    v2v_ble_wifi_started(); /* Wi-Fi firmware is up: the BLE controller can start next to it (SDK coex order) */
+#endif
     r = WPL_AddNetwork(cfg->wifi_ssid, cfg->wifi_pass, s_label);
     if (r != WPLRET_SUCCESS)
     {
