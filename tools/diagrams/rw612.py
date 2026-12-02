@@ -1,4 +1,5 @@
 import schemdraw, schemdraw.elements as elm
+from lcd import draw_lcd
 schemdraw.config(fontsize=11, lw=1.3)
 d = schemdraw.Drawing(show=False)
 pins=[('3V3','3V3 (J3)'),('5V','5V (J3-10)'),('D3','D3 · GPIO15 (J1-8)'),('D4','D4 · GPIO18 (J1-10)'),
@@ -66,18 +67,10 @@ for i,(nm,rt,rp,txt) in enumerate([('FRENO','5.1 kΩ','Pot 2 kΩ\n(freno)','0.10
     d.add(elm.Resistor().down().label('220 Ω', loc='bottom')); d.add(elm.Ground())
     d.add(elm.Line().at(p.tap).right(1.0)); d.add(elm.Dot(open=True))
     d.add(elm.Label().label(f'{nm}\n{txt}', loc='right', ofst=0.1))
-# OLED I2C (FC2)
-oy = dy - 6.5
-ol = elm.Ic(pins=[elm.IcPin(name='VCC', anchorname='vcc', side='left', slot='4/4'),elm.IcPin(name='GND', anchorname='gnd', side='left', slot='3/4'),
-                  elm.IcPin(name='SCL', anchorname='scl', side='left', slot='2/4'),elm.IcPin(name='SDA', anchorname='sda', side='left', slot='1/4')],
-            size=(3.2,4), pinspacing=1.0).theta(0).at((bx+2.5, oy)).anchor('vcc')
-d += ol
-d.add(elm.Label().at((bx+4.1, oy+0.9)).label('OLED 0.96" SSD1306 (GME12864)\nI2C, dirección TBD', fontsize=12))
-d.add(elm.Line().at(ol.vcc).left(1)); d.add(elm.Dot(open=True)); d.add(elm.Label().label('3V3', loc='left'))
-d.add(elm.Line().at(ol.gnd).left(0.5)); d.add(elm.Ground())
-for a,t in [('scl','SCL'),('sda','SDA')]:
-    d.add(elm.Line().at(getattr(ol,a)).left(1)); d.add(elm.Dot(open=True)); d.add(elm.Label().label(t, loc='left'))
-d.add(elm.Label().at((bx+8.2, oy-1)).label('Bus FC2 compartido con el sensor\nP3T1755 y el puente I2C del MCU-Link', halign='left', fontsize=9))
+# LCD 16x2 + PCF8574T backpack on FC2 (decision D4)
+draw_lcd(d, bx+2.5, dy-6.5, '3V3 (3V3_OUT, J3)', '5V (J3-10)',
+         'Bus FC2 (J2-18 SDA, J2-20 SCL) compartido con el sensor P3T1755 y el puente I2C del MCU-Link;\n'
+         'dirección por escaneo del bus (0x27 supuesta).')
 d.add(elm.Label().at((ic.GND[0]-9.6, ic.GND[1]-2.6)).label(
  'Mismo nombre = mismo punto (3V3, 5V, BUZZ, TRIG, ECHO, DHT, FRENO, TPS, SDA, SCL). Todas las tierras al GND de la tarjeta.\n'
  'Valores de hardware/pinout.md (DEC-005, DEC-011); voltajes calculados, no medidos. El ADC de la RW612 usa referencia de 1.2 V,\n'

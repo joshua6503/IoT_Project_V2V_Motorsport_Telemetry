@@ -4,6 +4,20 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
 ## 2026-12-01
 
+- Joshua's decision: the Python dashboard (`dashboard/python/`) is the one presented at NXP. The Node-RED dashboard
+  (`dashboard/node-red/`) stays as it is and is not updated for F5.
+- Dashboard track view (decision D2, commits 74b4e27, a3e0907): each node is placed on a drawn circuit from its `odo_m`,
+  with speed and TPS gauges; lanes inside the track band, markers animated at ~30 fps, scrollable node cards; the node
+  simulator gained a driving pattern.
+- LCD power verified on the bench by Joshua on both nodes: characters visible, SDA/SCL idle at ~3.3 V. PCF8574T backpack
+  (GND, VCC, SDA, SCL) with VCC at 3.3 V (node A 3V3_OUT on J3, node B 3V3); LCD pin 2 (VDD) cut from the backpack VCC and
+  fed 5 V by its own wire (node A J3-10, node B VIN); GND common. `hardware/pinout.md` and `bom.md` updated (LCD power only).
+- Diagrams: node A connection diagram now shows the LCD + backpack instead of the OLED; node A and node B draw the LCD the
+  same way (shared `tools/diagrams/lcd.py`: 4 backpack pins + separate 5 V wire to LCD pin 2). New F5 system diagram
+  `docs/diagrams/sistema_f5.{png,svg}` (`tools/diagrams/sistema_f5.py`) next to the MP2 one: sensors and LCD on each node,
+  TPS + brake -> speed model, MQTT to Mosquitto on the Pi (V2V-PIT pit mode, ACL), Python dashboard with track view and
+  commands, BLE V2V by advertising (ADR-0006) drawn as in progress.
+
 - Joshua's decisions on `docs/ble-v2v-plan.md` (BLE V2V, F5; none changes ADR-0006, so no new ADR; summary row D6 in ARQUITECTURA §6):
   1. ESP32: `huge_app` partition approved **if the board has 4 MB flash** (read with `esptool flash_id` when node B is connected and
      report it); built-in BLE (Bluedroid), NimBLE-Arduino only if it fails on size, RAM or coexistence.

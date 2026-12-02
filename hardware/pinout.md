@@ -17,7 +17,7 @@ component_examples/memfault/pin_mux.c GPIO_55 = PIO1_23].
 | Temperature (DHT11 DATA) | bidirectional | GPIO_52 (port 1, pin 20) | D9, J2-4 | GPIO, `IO_MUX_GPIO52` (drive low / release as input) | 3.3 V | [UM12160 p.20, Table 15]; [SDK: ctimer/capture/app.h] |
 | Brake pot (pot #1) | analog | GPIO_46 | Pmod J7-3 | `GAU_GPADC0`, `kADC_CH4`, Vref 1.2 V | 0.10–1.00 V calc. (3.3 V → 5.1 kΩ / 2 kΩ pot / 220 Ω, DEC-011) | [SDK: adc/software_trigger/app.h; example_board_readme.md "J7-3(GPIO_46)"] |
 | TPS pot (pot #2, drives the speed simulation) | analog | GPIO_42 | A0 (J4-2) | ADC, channel **TBD (OPEN-014)**; firmware uses `kADC_CH0` as an ASSUMPTION until the bench confirms it [SDK: acomp/basic readme:40 GPIO_42 = `kACOMP_PosCh0`; adc/software_trigger app.h:16 GPIO_46 = `kADC_CH4`] | 0.19–1.03 V calc. (3.3 V → 2.7 kΩ / 1 kΩ pot / 220 Ω, DEC-011) | [UM12160 p.18, Fig. 13 "GPIO_42_ARD_A0"] |
-| LCD SDA (16x2 character LCD Radox 870-408, HD44780-type, PCF8574T I2C backpack; replaces the OLED, Joshua 2026-12-01) | I2C data | GPIO_16 (port 0, pin 16) | D18/I2C_SDA, J2-18 | FC2 I2C, `IO_MUX_FC2_I2C_16_17`; address **TBD**: 0x27 ASSUMPTION, the firmware uses what the bus scan finds | 3.3 V (backpack at 3.3 V to be tried first, Joshua) | [UM12160 p.20, Table 15]; [SDK: driver_examples/i2c/polling_b2b/master/pin_mux.c:63]; PCF8574 addresses 0x20-0x27 / PCF8574A 0x38-0x3F [PCF8574 data sheet Rev. 5, p.5 Fig 6, Table 4] |
+| LCD SDA (16x2 character LCD Radox 870-408, HD44780-type, PCF8574T I2C backpack; replaces the OLED, Joshua 2026-12-01) | I2C data | GPIO_16 (port 0, pin 16) | D18/I2C_SDA, J2-18 | FC2 I2C, `IO_MUX_FC2_I2C_16_17`; address **TBD**: 0x27 ASSUMPTION, the firmware uses what the bus scan finds | 3.3 V (backpack VCC at 3.3 V, verified on the bench 2026-12-01) | [UM12160 p.20, Table 15]; [SDK: driver_examples/i2c/polling_b2b/master/pin_mux.c:63]; PCF8574 addresses 0x20-0x27 / PCF8574A 0x38-0x3F [PCF8574 data sheet Rev. 5, p.5 Fig 6, Table 4] |
 | LCD SCL | I2C clock | GPIO_17 (port 0, pin 17) | D19/I2C_SCL, J2-20 | FC2 I2C, `IO_MUX_FC2_I2C_16_17`, 100 kHz | 3.3 V | [UM12160 p.20, Table 15] |
 | LED green | output | GPIO_15 (port 0, pin 15) | D3, J1-8 | GPIO, `IO_MUX_GPIO15`, active high (330 Ω to GND) | 3.3 V | [UM12160 p.19, Table 14] |
 | LED yellow | output | GPIO_18 (port 0, pin 18) | D4, J1-10 | GPIO, `IO_MUX_GPIO18`, active high | 3.3 V | [UM12160 p.19, Table 14] (shared with Pmod J7-2, unused) |
@@ -35,14 +35,16 @@ component_examples/memfault/pin_mux.c GPIO_55 = PIO1_23].
 **Do not use in MP1:** GPIO_11 (D2, shared with SW2 via R220 [UM12160 p.8, Table 4]),
 GPIO_8/9 (D0/D1, FC1), GPIO_6/7 (D10, D13) [UM12160 p.19-20].
 
-LCD (4 pins: GND, VCC, SDA, SCL): VCC from 3V3_OUT (J3) first (Joshua, so the whole bus stays at 3.3 V), GND
-common. The FC2 I2C bus (GPIO_16 / GPIO_17) is shared with the on-board P3T1755 temperature sensor and the
+LCD power (verified on the bench by Joshua 2026-12-01: characters visible, SDA/SCL idle at ~3.3 V): the PCF8574T
+backpack has 4 pins (GND, VCC, SDA, SCL); backpack VCC from 3V3_OUT (J3), so the whole bus stays at 3.3 V. LCD pin 2
+(VDD) is cut from the backpack VCC (hand modification) and fed 5 V from J3-10 by its own wire; GND common. Contrast
+pot and backlight jumper are on the backpack. The FC2 I2C bus (GPIO_16 / GPIO_17) is shared with the on-board P3T1755 temperature sensor and the
 MCU-Link USB-to-I2C bridge [UM12160 p.15 §2.5; p.20 Table 15]; the LCD address is TBD until a bus scan is
 done. Backpack bit mapping (P0 RS, P1 R/W, P2 E, P3 backlight, P4-P7 D4-D7) is an ASSUMPTION in
 `firmware/rw612-node/drivers/hd44780.h`.
 
-**Power:** 5 V from J3-10 (HC-SR04, buzzer) [UM12160 p.10, Table 6, note 1]; 3.3 V from
-3V3_OUT on J3 (DHT11, pots, LCD; pin 8 is an ASSUMPTION from the Fig. 13 order) [UM12160 p.18];
+**Power:** 5 V from J3-10 (HC-SR04, buzzer, LCD pin 2 VDD) [UM12160 p.10, Table 6, note 1]; 3.3 V from
+3V3_OUT on J3 (DHT11, pots, LCD backpack VCC; pin 8 is an ASSUMPTION from the Fig. 13 order) [UM12160 p.18];
 common GND.
 
 ## Node B — ESP32 (classic, ESP32-WROOM-32 DevKitC-style; exact dev-kit model TBD in `bom.md`)
@@ -83,11 +85,11 @@ Pot: 50 kΩ (Joshua has 50 kΩ and 100 kΩ); 50 kΩ keeps the source impedance l
 12 dB attenuation full-scale (~3.1 V) is an ASSUMPTION: the ESP-IDF ADC page defers the exact
 range to the datasheet, which was not read for that table. `BRAKE_MV_MIN/MAX` (170 / 3010 mV) were measured on the bench on 2026-11-23 (pot swept end to end: 169–3019 mV), no longer ASSUMPTION; the fault window is 80–3090 mV.
 
-**LCD power (node B, pendiente de verificar en banco):** Radox 870-408 16x2 (HD44780) with the PCF8574T
+**LCD power (node B, verified on the bench by Joshua 2026-12-01: characters visible, SDA/SCL idle at ~3.3 V):** Radox 870-408 16x2 (HD44780) with the PCF8574T
 backpack, the same display as node A (decision D4, node B no longer uses an OLED).
 Backpack VCC = 3.3 V (so SDA/SCL stay at 3.3 V, the ESP32 GPIOs are not 5 V tolerant); LCD pin 2 (VDD) = 5 V
 (VIN), cut from the backpack VCC (hand modification, Joshua); GND common. The firmware scans the I2C bus at
-boot and uses the PCF8574 that answers. First bench step: measure SDA and SCL idle voltage, it must read ~3.3 V.
+boot and uses the PCF8574 that answers.
 
 **Power:** USB 5 V (VIN) for the buzzer, the ultrasonic sensor and the LCD's own VDD (pin 2); 3.3 V for
 the pots, DHT11 and the LCD backpack VCC; common GND.
