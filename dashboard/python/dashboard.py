@@ -64,7 +64,7 @@ CHART_VARS = ("brake_pct", "temp_c", "distance_cm")                             
 CHART_WINDOW_S = 300        # live charts show the last 5 minutes
 STALE_S = 5.0               # a gauge shows "--" when its value is older than this
 REDRAW_MS = 500             # throttled redraw (~2 Hz)
-TRACK_REDRAW_MS = 100       # track markers move smoothly (~10 Hz)
+TRACK_REDRAW_MS = 1000 // track.ANIM_FPS   # track animation, ~30 fps
 GREEN, YELLOW, RED, NEUTRAL = "green", "yellow", "red", "neutral"
 # key -> (title, unit, min, max, text shown for null). Bands use the firmware bench defaults
 # (alert_config_default, OPEN-005: calibrate): brake hard at 70 %, temp 30/35 C, obstacle 30/15 cm.
@@ -254,6 +254,7 @@ class NodeCard:
         self.track = track.TrackNode()
         self.tlm_speed = False                # telemetry carries speed_kmh: sensor topic not needed for the track
         self.alert_until: float | None = None  # monotonic time until which the track marker flashes
+        self._shown: tuple | None = None      # gauge texts of the last figure draw
         self.frame = ttk.LabelFrame(parent, text=f" {node_id} ", padding=2)
         top = ttk.Frame(self.frame)
         top.pack(fill="x")
@@ -311,6 +312,13 @@ class NodeCard:
         self.latest[var] = (now, value)
 
     def refresh_gauges(self, now: float) -> None:
+        """Update needles and numbers; redraw the figure only when something visible changed (CPU)."""
+        shown = tuple(
+            None if (stamp is None or now - stamp > STALE_S or value is None) else gauge_text(var, value)
+            for var in GAUGE_VARS for stamp, value in [self.latest.get(var, (None, None))])
+        if shown == self._shown:
+            return
+        self._shown = shown
         for var in GAUGE_VARS:
             stamp, value = self.latest.get(var, (None, None))
             if stamp is None or now - stamp > STALE_S:
@@ -331,27 +339,78 @@ class NodeCard:
         self.seen.set(f"Último mensaje: {fmt_age(age)}")
 
 
+class ScrollColumn(ttk.Frame):
+    """Vertical column for the node cards. Each card keeps at least CARD_MIN_H pixels: with two nodes the
+    column is exactly as tall as the window (no scrollbar); with more, a scrollbar appears."""
+
+    CARD_MIN_H = 215
+    REQUESTED_W = 702        # width the column asks for: the gauge figure of a card (6.9 in at 100 dpi)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.count = 0
+        self.canvas = tk.Canvas(self, highlightthickness=0, bd=0, width=self.REQUESTED_W, height=100)
+        self.vsb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.vsb.set)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.inner = ttk.Frame(self.canvas)
+        self.inner.pack_propagate(False)               # height is set by layout(), not by the cards
+        self.window = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
+        self.canvas.bind("<Configure>", lambda _e: self.layout())
+        self.bind_all("<MouseWheel>", self._on_wheel, add="+")
+
+    def set_count(self, count: int) -> None:
+        self.count = count
+        self.layout()
+
+    def layout(self) -> None:
+        view_h, view_w = self.canvas.winfo_height(), self.canvas.winfo_width()
+        if view_h <= 1:
+            return                                       # not mapped yet: the Configure event will come
+        need = self.count * self.CARD_MIN_H
+        height = max(view_h, need)
+        self.canvas.itemconfigure(self.window, width=view_w, height=height)
+        self.canvas.configure(scrollregion=(0, 0, view_w, height))
+        scrolls = need > view_h
+        if scrolls and not self.vsb.winfo_ismapped():
+            self.vsb.pack(side="right", fill="y")
+        elif not scrolls and self.vsb.winfo_ismapped():
+            self.vsb.pack_forget()
+            self.canvas.yview_moveto(0)
+
+    def _on_wheel(self, event) -> None:
+        inside = (self.winfo_rootx() <= event.x_root < self.winfo_rootx() + self.winfo_width()
+                  and self.winfo_rooty() <= event.y_root < self.winfo_rooty() + self.winfo_height())
+        if inside and self.vsb.winfo_ismapped():
+            self.canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+
+
 class TrackView:
-    """Canvas with the circuit and one marker per node (positions come from track.TrackNode)."""
+    """Canvas with the circuit and one marker per node (positions come from track.TrackNode).
+
+    The circuit is drawn once per resize; the 30 fps loop only moves the marker and label items.
+    """
 
     MARGIN_X = 100           # room for labels around the circuit
     MARGIN_Y = 100
-    LANE_PX = 16
+    BAND_W = 44              # asphalt band width; every marker lane lies inside it
     MARKER_R = 9
-    ASPHALT_W = 30
     GREY = "#9a9a9a"
 
     def __init__(self, parent):
         self.canvas = tk.Canvas(parent, bg="#f4f4f4", highlightthickness=0)
         self.canvas.pack(fill="both", expand=True)
         self.items: dict[str, tuple[int, int]] = {}   # node -> (marker id, label id)
+        self.shown: dict[str, tuple] = {}             # node -> last (x, y, style, text, anchor) sent to Tk
         self.geom = (0.0, 0.0, 1.0, 1.0)              # cx, cy, width, height of the centre line
-        self.canvas.bind("<Configure>", self._on_configure)
+        self.canvas.bind("<Configure>", lambda e: self.layout(e.width, e.height))
 
-    def _on_configure(self, event) -> None:
-        w, h = max(event.width - 2 * self.MARGIN_X, 40), max(event.height - 2 * self.MARGIN_Y, 40)
-        h = min(h, 0.6 * w)
-        self.geom = (event.width / 2.0, event.height / 2.0, float(w), float(h))
+    def layout(self, width: int, height: int) -> None:
+        """Fit the circuit to a canvas of width x height pixels and redraw the static part."""
+        w = max(width - 2 * self.MARGIN_X, 40)
+        h = min(max(height - 2 * self.MARGIN_Y, 40), 0.6 * w)
+        self.geom = (width / 2.0, height / 2.0, float(w), float(h))
+        self.shown.clear()
         self._draw_static()
 
     def _draw_static(self) -> None:
@@ -362,11 +421,10 @@ class TrackView:
         for i in range(241):
             x, y, _nx, _ny = track.stadium_point(i / 240.0, cx, cy, w, h)
             pts += [x, y]
-        c.create_line(*pts, width=self.ASPHALT_W + 2 * self.LANE_PX, fill="#c9c9c9",
-                      joinstyle="round", tags="static")
+        c.create_line(*pts, width=self.BAND_W, fill="#c9c9c9", joinstyle="round", tags="static")
         c.create_line(*pts, width=2, fill="white", dash=(8, 8), tags="static")
         x, y, nx, ny = track.stadium_point(0.0, cx, cy, w, h)
-        half = (self.ASPHALT_W + 2 * self.LANE_PX) / 2 + 2
+        half = self.BAND_W / 2 + 2
         c.create_line(x - nx * half, y - ny * half, x + nx * half, y + ny * half,
                       width=6, fill="black", dash=(6, 6), tags="static")
         c.create_text(x, y + half + 14, text="META", font=("Arial", 11, "bold"),
@@ -375,44 +433,55 @@ class TrackView:
                       fill="#777777", tags="static")
         c.tag_lower("static")
 
-    def update(self, nodes: list[tuple[str, "NodeCard", str]], now: float) -> None:
-        """nodes: (node id, card, color) in lane order. Redraw every marker."""
+    def marker_center(self, fraction: float, lane: int, lanes: int) -> tuple[float, float]:
+        """Canvas point of lane `lane` of `lanes` at a circuit fraction (always inside the band)."""
         cx, cy, w, h = self.geom
+        offset = track.lane_offsets(lanes, self.BAND_W, self.MARKER_R)[lane]
+        x, y, _nx, _ny = track.lane_point(fraction, cx, cy, w, h, offset)
+        return x, y
+
+    def update(self, nodes: list[tuple[str, "NodeCard", str]], now: float) -> None:
+        """nodes: (node id, card, color) in lane order. One animation frame: move what changed."""
+        cx, cy, w, h = self.geom
+        c = self.canvas
         count = len(nodes)
+        offsets = track.lane_offsets(count, self.BAND_W, self.MARKER_R)
         for idx, (node, card, color) in enumerate(nodes):
             if node not in self.items:
-                marker = self.canvas.create_oval(0, 0, 0, 0, width=3, tags="node")
-                label = self.canvas.create_text(0, 0, font=("Arial", 11, "bold"), justify="center",
-                                                tags="node")
+                marker = c.create_oval(0, 0, 0, 0, width=3, state="hidden", tags="node")
+                label = c.create_text(0, 0, font=("Arial", 11, "bold"), justify="center",
+                                      state="hidden", tags="node")
                 self.items[node] = (marker, label)
             marker, label = self.items[node]
-            frac = card.track.fraction(now)
-            if frac is None:
-                self.canvas.itemconfigure(marker, state="hidden")
-                self.canvas.itemconfigure(label, state="hidden")
-                continue
-            lane = (idx - (count - 1) / 2.0) * self.LANE_PX
-            x, y, nx, ny = track.stadium_point(frac, cx, cy, w, h)
-            x, y = x + nx * lane, y + ny * lane
-            stale = card.track.stale(now, card.online is not False)
+            online = card.online is not False
+            if card.track.animate(now, online) is None:
+                continue                                   # nothing published yet: stay hidden
+            frac = card.track.display_fraction()
+            x, y, nx, ny = track.lane_point(frac, cx, cy, w, h, offsets[idx])
+            stale = card.track.stale(now, online)
             base = self.GREY if stale else color
             flashing = (not stale) and track.alert_active(card.alert_until, now)
             fill = "white" if flashing and not track.flash_on(now) else base
             outline = "#d62728" if flashing else "white"
-            r = self.MARKER_R
-            self.canvas.coords(marker, x - r, y - r, x + r, y + r)
-            self.canvas.itemconfigure(marker, state="normal", fill=fill, outline=outline)
-            side = 1.0 if idx % 2 == 0 else -1.0   # even nodes label outside the circuit, odd inside
-            off = (self.ASPHALT_W / 2 + self.LANE_PX * (count - 1) / 2 + 14) * side
-            lx, ly = x + nx * off, y + ny * off
-            nxs = nx * side                          # direction the label extends away from the marker
+            side = 1.0 if idx % 2 == 0 else -1.0           # even nodes label outside the circuit, odd inside
+            off = side * (self.BAND_W / 2 + 12)
+            bx, by, _bnx, _bny = track.stadium_point(frac, cx, cy, w, h)
+            lx, ly = bx + nx * off, by + ny * off
+            nxs = nx * side
             anchor = "w" if nxs > 0.35 else "e" if nxs < -0.35 else ("n" if ny * side > 0 else "s")
             text = (f"{node}\nsin señal" if stale else
-                    f"{node}\n{card.track.speed_kmh:.0f} km/h\nvueltas: {card.track.laps}")
-            self.canvas.coords(label, lx, ly)
-            self.canvas.itemconfigure(label, state="normal", text=text, fill=base, anchor=anchor)
-            self.canvas.tag_raise(marker)
-            self.canvas.tag_raise(label)
+                    f"{node}\n{card.track.disp_speed:.0f} km/h\nvueltas: {card.track.laps}")
+            state = (round(x, 1), round(y, 1), fill, outline, base, text, anchor, round(lx), round(ly))
+            if self.shown.get(node) == state:
+                continue                                   # nothing visible changed: no Tk call
+            self.shown[node] = state
+            r = self.MARKER_R
+            c.coords(marker, x - r, y - r, x + r, y + r)
+            c.itemconfigure(marker, state="normal", fill=fill, outline=outline)
+            c.coords(label, lx, ly)
+            c.itemconfigure(label, state="normal", text=text, fill=base, anchor=anchor)
+            c.tag_raise(marker)
+            c.tag_raise(label)
 
 
 class DashboardApp:
@@ -459,10 +528,12 @@ class DashboardApp:
 
         body = ttk.Frame(root)
         body.pack(fill="both", expand=True, padx=10)
-        self.nodes_frame = ttk.Frame(body)
-        self.nodes_frame.pack(side="left", fill="both", expand=True)
+        self.nodes_column = ScrollColumn(body)
+        self.nodes_column.pack(side="left", fill="both", expand=True)
+        self.nodes_frame = self.nodes_column.inner
         for node in self.configured:
             self._ensure_card(node)
+        self.nodes_column.set_count(len(self.cards))
         self.tabs = ttk.Notebook(body)
         self.tabs.pack(side="left", fill="both", expand=True, padx=(6, 0), pady=2)
         track_tab = ttk.Frame(self.tabs)
@@ -485,6 +556,8 @@ class DashboardApp:
             card = NodeCard(self.nodes_frame, node)
             card.frame.pack(side="top", fill="both", expand=True, pady=1)
             self.cards[node] = card
+            if hasattr(self, "nodes_column"):
+                self.nodes_column.set_count(len(self.cards))
         self.known.add(node)
         return self.cards[node]
 
@@ -497,6 +570,7 @@ class DashboardApp:
     def _build_charts(self, parent) -> None:
         frame = ttk.Frame(parent, padding=2)
         parent.add(frame, text="Gráficas (5 min)")
+        self.chart_tab = frame
         self.chart_fig = Figure(figsize=(6.0, 5.4), dpi=100, facecolor="white")
         self.chart_axes = {}
         for i, var in enumerate(CHART_VARS):
@@ -603,6 +677,9 @@ class DashboardApp:
         now = time.monotonic()
         for card in self.cards.values():
             card.refresh_gauges(now)
+        if self.tabs.select() != str(self.chart_tab):     # charts tab hidden: do not spend CPU on it
+            self.root.after(REDRAW_MS, self._redraw)
+            return
         for var, ax in self.chart_axes.items():
             for node in sorted(self.known):
                 xs, ys = self.store.points(node, var, now)
@@ -618,7 +695,8 @@ class DashboardApp:
         self.root.after(REDRAW_MS, self._redraw)
 
     def _redraw_track(self) -> None:
-        """Markers at ~10 Hz: real odo_m, extrapolated for at most one telemetry period."""
+        """One animation frame (~30 fps): only moves canvas items. The drawn position is smoothed
+        display state; the published odo_m stays the truth (see track.py, D2)."""
         now = time.monotonic()
         order = self._node_order()
         nodes = [(n, self.cards[n], self._node_color(n)) for n in order if n in self.cards]

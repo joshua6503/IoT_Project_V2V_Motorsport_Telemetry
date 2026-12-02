@@ -48,14 +48,20 @@ Pide la contraseña del usuario MQTT con entrada oculta. Nunca se guarda en un a
     cerca es rojo). Muestra «--» (o «sin eco» en distancia) si el valor es `null`, si el nodo no publica esa
     variable (`esp32-b` solo publica freno) o si el último dato tiene más de 5 s.
 - **Pista** (pestaña por defecto, decisión D2): circuito cerrado de `TRACK_LENGTH_M` = 1000 m (PROPUESTO, se
-  cambia en `track.py`) con línea de meta. Cada nodo es un punto del color de su tarjeta en la posición
+  cambia en `track.py`) con línea de meta. Cada nodo es un punto del color de su tarjeta, siempre dentro de la
+  banda de asfalto (cada nodo en su carril, a 1/3 y 2/3 del ancho con dos nodos), en la posición
   `odo_m mod longitud`, con su nombre, velocidad en km/h y vueltas completadas. Solo usa `odo_m` y `speed_kmh`
-  del `telemetry`; **no integra la velocidad**. Entre mensajes extrapola con la última velocidad como máximo un
-  periodo de telemetría (0.2 s) y luego salta al siguiente `odo_m` real. Un nodo sin mensajes por más de 2 s
-  o fuera de línea se dibuja gris («sin señal»). Un nodo con alerta parpadea (borde rojo) 3 s. Si `odo_m`
-  baja (el nodo se reinició) las vueltas vuelven a 0 y queda una fila en el registro. Un frenado brusco se ve
-  como el punto que casi se detiene y la velocidad que cae. La lógica pura está en `track.py`
-  (`tests/integration/test_track.py`).
+  del `telemetry`; **no integra la velocidad**: la verdad es siempre el último `odo_m` publicado y de él salen
+  las vueltas. Para que se vea fluido, un bucle de ~30 fps solo mueve los items del canvas: el punto se dibuja en
+  `último odo_m + velocidad x tiempo desde ese mensaje` y, al llegar un `odo_m` nuevo, se mezcla hacia él en
+  ~300 ms (si el error pasa de 50 m, por ejemplo tras un reinicio o un hueco largo, salta). El punto nunca
+  retrocede por una corrección: si el valor real queda atrás, avanza más lento hasta que lo alcanza. Un nodo
+  sin mensajes por más de 2 s o fuera de línea se congela y se dibuja gris («sin señal»). Un nodo con alerta
+  parpadea (borde rojo) 3 s. Si `odo_m` baja (el nodo se reinició) las vueltas vuelven a 0, el punto se
+  reinicia y queda una fila en el registro. Un frenado brusco se ve como el punto que casi se detiene y la
+  velocidad que cae. La lógica pura está en `track.py` (`tests/integration/test_track.py`).
+- **Tarjetas con más de 2 nodos**: la columna de tarjetas tiene barra de desplazamiento (rueda del ratón); cada
+  tarjeta conserva su tamaño legible. Con 2 nodos se ve igual que antes, sin barra.
 - **Gráficas en vivo** (pestaña «Gráficas (5 min)») de los últimos 5 minutos, una por variable, con los dos nodos en la misma gráfica.
   Un `null` corta la línea. Se redibujan a ~2 Hz.
 - **Registro**: una fila por alerta recibida (hora, nodo, tipo, severidad; en rojo las críticas) y por
