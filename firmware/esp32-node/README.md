@@ -245,6 +245,11 @@ as an MQTT `cmd`, and is never re-broadcast. Library: the built-in Arduino `BLE`
   Arduino IDE: *Tools -> Partition Scheme -> Huge APP (3MB No OTA/1MB SPIFFS)*. Arduino CLI: add `--board-options PartitionScheme=huge_app`.
   The NVS partition keeps the same offset and size, so the stored boot counter survives. A `partitions.csv` in the sketch folder does **not**
   lift the size limit check (it is taken from the menu), so none is committed.
+- **Full build with the real libraries** (DHT sensor library 1.4.7, Adafruit Unified Sensor 1.1.15, hd44780 1.3.2, `LCD_ENABLE 1`,
+  `PartitionScheme=huge_app`, 2026-12-01): `BLE_ENABLE 0` = 1,118,095 B flash (35 % of 3 MB), 50,132 B static RAM (15 %);
+  `BLE_ENABLE 1` = **1,859,354 B flash (59 %)**, **66,160 B static RAM (20 %)**; BLE adds 741,259 B flash and 16,028 B static RAM.
+  The libraries are in the user sketchbook (`Documents/Arduino/libraries` under OneDrive, see `arduino-cli lib list`).
+  Free heap at run time is measured on the bench (`[ble] ready ... heap= min=` line).
 - Flash size of node B read with `esptool flash-id` on 2026-12-01: **4 MB** (ESP32-D0WD-V3 rev v3.1, manufacturer 0x68, device 0x4016), so `huge_app` fits.
 - Serial: `[ble] ready ...` at start, `[ble] tx ...`, `[ble] rx alert ... (BLE, no broker)`; the `[st]` line adds
   `ble= tx= rx= dup= bad= self= unk= qdrop=`; telemetry gains `ble_rx` and `ble_tx` (contract v0.5).
