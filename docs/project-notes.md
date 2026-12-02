@@ -4,6 +4,10 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
 ## 2026-12-01
 
+- Node B TPS pot changed (Joshua): 10 kΩ instead of 100 kΩ, same divider (3.3 V → 5.6 kΩ → pot → 2.7 kΩ → GND, GPIO34).
+  Calculated wiper range 0.49–2.29 V (calc., not measured); the top no longer clips near 3.1 V, so the clip ASSUMPTION is
+  gone. Firmware: `TPS_MV_MIN/MAX` 510/2270 mV and a new fault window `TPS_MV_FAULT_LO/HI` 300/2500 mV like the brake,
+  all (to calibrate on the bench). Pinout, BOM and the ESP32 diagram updated.
 - Architect's follow-up on the LCD and dashboards: ARQUITECTURA D4 row records the LCD power as verified on the bench
   (backpack VCC 3.3 V, LCD pin 2 VDD 5 V cut from it, GND common); I2C to the LCD is not yet bench-tested on either node,
   so node B SDA/SCL (GPIO21/22) stay PROPOSED until the node B bench shows text on the LCD. BOM #35 unit is in place.

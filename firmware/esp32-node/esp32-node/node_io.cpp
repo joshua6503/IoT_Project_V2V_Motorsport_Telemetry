@@ -42,13 +42,16 @@
 #define US_OUT_OF_RANGE_CM 500.0f /* reading reported for "nothing in range" (node A HCSR04_MAX_CM, DEC-008) */
 #endif
 #ifndef TPS_MV_MIN
-#define TPS_MV_MIN 120
+#define TPS_MV_MIN 510
 #endif
 #ifndef TPS_MV_MAX
-#define TPS_MV_MAX 3000
+#define TPS_MV_MAX 2270
 #endif
 #ifndef TPS_MV_FAULT_LO
-#define TPS_MV_FAULT_LO 40
+#define TPS_MV_FAULT_LO 300
+#endif
+#ifndef TPS_MV_FAULT_HI
+#define TPS_MV_FAULT_HI 2500
 #endif
 
 /* HC-SR04 datasheet (SparkFun HCSR04.pdf): distance = echo width / 58 (cm), max range 4 m. */
@@ -104,7 +107,7 @@ void io_init(void)
     /* 12 dB attenuation (ADC_11db is the Arduino alias of ADC_ATTEN_DB_12). The
      * usable full-scale (about 3.1 V) is an ASSUMPTION, not sourced: verify on the bench. */
     analogSetPinAttenuation(PIN_BRAKE_POT, ADC_11db);
-    analogSetPinAttenuation(PIN_TPS_POT, ADC_11db); /* same assumption; the TPS top end may clip near 3.1 V */
+    analogSetPinAttenuation(PIN_TPS_POT, ADC_11db); /* same 12 dB range; the 10 kohm TPS tops out near 2.3 V */
 
     pinMode(PIN_US_TRIG, OUTPUT);
     digitalWrite(PIN_US_TRIG, LOW);
@@ -124,7 +127,7 @@ uint32_t io_read_tps_mv(void)
 
 bool io_tps_mv_valid(uint32_t mv)
 {
-    return mv >= (uint32_t)TPS_MV_FAULT_LO;
+    return (mv >= (uint32_t)TPS_MV_FAULT_LO) && (mv <= (uint32_t)TPS_MV_FAULT_HI);
 }
 
 float io_tps_pct_from_mv(uint32_t mv)

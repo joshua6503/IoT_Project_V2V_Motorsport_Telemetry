@@ -66,11 +66,11 @@ px2 = bx + 20
 d.add(elm.Dot(open=True).at((px2, top))); d.add(elm.Label().label('3V3', loc='top'))
 d.add(elm.Resistor().down().label('5.6 kΩ', loc='bottom'))
 pot2 = d.add(elm.Potentiometer().down())
-d.add(elm.Label().at((px2-1.0, (pot2.start[1]+pot2.end[1])/2)).label('Pot 100 kΩ\n(TPS)', halign='right'))
+d.add(elm.Label().at((px2-1.0, (pot2.start[1]+pot2.end[1])/2)).label('Pot 10 kΩ\n(TPS)', halign='right'))
 d.add(elm.Resistor().down().label('2.7 kΩ', loc='bottom'))
 d.add(elm.Ground())
 d.add(elm.Line().at(pot2.tap).right(1.0)); d.add(elm.Dot(open=True))
-d.add(elm.Label().label('TPS\n0.08–3.13 V', loc='right', ofst=0.1))
+d.add(elm.Label().label('TPS\n0.49–2.29 V', loc='right', ofst=0.1))
 # HC-SR04 (proposed)
 sx = bx + 2.5; hy = top - 11
 hc = elm.Ic(pins=[elm.IcPin(name='VCC', anchorname='vcc', side='left', slot='4/4'),elm.IcPin(name='TRIG', anchorname='trig', side='left', slot='3/4'),

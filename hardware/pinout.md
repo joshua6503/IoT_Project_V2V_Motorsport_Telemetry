@@ -65,13 +65,13 @@ outputs, no flash pins (GPIO6-11), no input-only pins as outputs.
 | Ultrasonic TRIG (HC-SR04 compatible, Steren ARD-350) — **PROPOSED (pending bench check)** | output | GPIO18 | 3.3 V out (sensor at 5 V from VIN) | ordinary GPIO (not strapping, not flash, not input-only) [ESP32 Datasheet v5.3 §3 Table 3-1]; [ESP-IDF GPIO Summary table] |
 | Ultrasonic ECHO (same sensor) — **PROPOSED (pending bench check)** | input | GPIO19 | 5 V → 2 kΩ (series) / 2.7 kΩ (to GND) divider ≈ 2.9 V (calc.) | same as GPIO18 |
 | Temperature/humidity (DHT11, Steren ARD-360) DATA — **PROPOSED (pending bench check)** | bidirectional | GPIO4 | 3.3 V; 10 kΩ pull-up to 3.3 V only if the bare sensor is used (module: none) | digital use only, not strapping [ESP32 Datasheet v5.3 §3 Table 3-1]; GPIO4 is an ADC2 pin, not used for analog (rule above) [ESP-IDF GPIO Summary note "ADC2 pins cannot be used when Wi-Fi is used"] |
-| TPS pot wiper (speed simulation) — **PROPOSED (pending bench check)** | analog | GPIO34 (ADC1_CH6) | 0.08–3.13 V calc. (3.3 V → 5.6 kΩ / 100 kΩ pot / 2.7 kΩ → GND) | [ESP-IDF GPIO Summary note "GPI"]: GPIO34 is input-only, used as input; ADC1 channel (standard ESP32 naming, "GPIO34 / ADC1_CH6" row not quoted) |
+| TPS pot wiper (speed simulation) — **PROPOSED (pending bench check)** | analog | GPIO34 (ADC1_CH6) | 0.49–2.29 V calc. (3.3 V → 5.6 kΩ / 10 kΩ pot / 2.7 kΩ → GND) | [ESP-IDF GPIO Summary note "GPI"]: GPIO34 is input-only, used as input; ADC1 channel (standard ESP32 naming, "GPIO34 / ADC1_CH6" row not quoted) |
 | LCD SDA (16x2 LCD, PCF8574T backpack, decision D4) — **PROPOSED (pending bench check)** | I2C data | GPIO21 | 3.3 V (backpack VCC = 3.3 V, so the bus stays at 3.3 V) | ordinary GPIO, not strapping/flash/input-only [ESP32 Datasheet v5.3 §3 Table 3-1]; I2C default pins of the Arduino ESP32 core (not quoted) |
 | LCD SCL (same backpack; address 0x27 ASSUMPTION, the firmware scans the bus at boot) — **PROPOSED (pending bench check)** | I2C clock | GPIO22 | 3.3 V | same as GPIO21 |
 
-TPS pot node B: 100 kΩ; its top end (≈3.13 V) is slightly above the ~3.1 V full-scale assumed at
-12 dB attenuation, so ASSUMPTION: top ~30 mV may clip; the firmware calibration will set RAW_MAX
-below the clip point. Accepted, no hardware change.
+TPS pot node B: 10 kΩ (changed from 100 kΩ, Joshua 2026-12-01), same divider. Calculated wiper range
+3.3 V × 2.7 / 18.3 = 0.49 V to 3.3 V × 12.7 / 18.3 = 2.29 V (calc., not measured), inside the ADC range, so the
+top no longer clips. Firmware: `TPS_MV_MIN/MAX` 510/2270 mV and fault window 300–2500 mV, all (to calibrate on the bench).
 
 Avoided: GPIO0/2/5/12/15 are strapping pins (GPIO0 is used only because the BOOT button is
 already wired to it; do not hold BOOT during reset or the chip enters download mode)

@@ -25,7 +25,7 @@ float io_brake_pct_from_mv(uint32_t mv);
 /** Averaged TPS wiper voltage in mV (ADC1, calibrated by the core). */
 uint32_t io_read_tps_mv(void);
 
-/** true if the TPS wiper voltage is above the open/shorted-to-GND limit (no upper limit: the top clips). */
+/** true if the TPS wiper voltage is inside the plausible window (TPS_MV_FAULT_LO..HI: not open/shorted). */
 bool io_tps_mv_valid(uint32_t mv);
 
 /** Linear map of the TPS wiper voltage to 0-100 % (TPS_MV_MIN..MAX, clamped). */
