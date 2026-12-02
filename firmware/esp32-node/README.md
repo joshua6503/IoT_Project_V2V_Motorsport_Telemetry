@@ -61,8 +61,10 @@ bench on 2026-11-23 and is no longer an ASSUMPTION.
 ## Sensors (F5, all pins PROPOSED until the bench check)
 
 - **HC-SR04**: a CHANGE interrupt on ECHO times the pulse; `loop()` only fires the 10 µs TRIG every
-  `US_PERIOD_MS` (100 ms) and reads the result later, so it never waits for the echo. No echo, or a
-  value outside 2–400 cm, keeps the last good distance for `US_HOLD_MS` and then marks the distance invalid.
+  `US_PERIOD_MS` (100 ms) and classifies the result later, so it never waits for the echo. Same rule as node A
+  (DEC-008): ECHO already high before TRIG, or no rising edge within 5 ms = sensor fault (`distance_cm` null,
+  `sensor_ok` bit 0 clear); ECHO still high 30 ms after rising = **out of range, valid, 500 cm, bit 0 set** (no
+  obstacle, not a fault); otherwise width / 58 cm. The status line shows the class (`ok`, `range`, `norise`, `busy`).
 - **DHT11**: own task, one read every `DHT_PERIOD_MS` (2.5 s, datasheet > 2 s). Library: Adafruit
   "DHT sensor library" (maintained; it disables interrupts only for the ~4 ms bit-banged part).
   A read that overlaps an ultrasonic measurement discards that measurement (`io_us_disturb()`).

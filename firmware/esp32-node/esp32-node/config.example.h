@@ -102,8 +102,9 @@
 
 /* HC-SR04: one measurement per period, never blocking (echo timed by an ISR). */
 #define US_PERIOD_MS     100u  /* datasheet: measurement cycle > 60 ms (as node A)           */
-#define US_TIMEOUT_US  30000u  /* no echo within this -> invalid (about 5 m, > 4 m max range) */
-#define US_HOLD_MS       500u  /* keep the last good distance this long if a read is discarded */
+#define US_START_TIMEOUT_US 5000u /* no rising edge on ECHO this long after TRIG = no pulse: sensor fault (node A) */
+#define US_TIMEOUT_US  30000u  /* ECHO still high this long after rising = out of range: VALID, not a fault (node A) */
+#define US_OUT_OF_RANGE_CM 500.0f /* distance reported when nothing is in range (node A HCSR04_MAX_CM, DEC-008) */
 
 /* DHT11: own task; the datasheet sampling period is > 2 s (as node A, DEC-006). */
 #define DHT_PERIOD_MS   2500u

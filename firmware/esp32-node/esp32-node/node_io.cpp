@@ -32,11 +32,14 @@
 #ifndef US_PERIOD_MS
 #define US_PERIOD_MS 100u
 #endif
-#ifndef US_TIMEOUT_US
-#define US_TIMEOUT_US 30000u
+#ifndef US_START_TIMEOUT_US
+#define US_START_TIMEOUT_US 5000u /* no rising edge on ECHO this long after TRIG = no pulse at all: fault (as node A) */
 #endif
-#ifndef US_HOLD_MS
-#define US_HOLD_MS 500u
+#ifndef US_TIMEOUT_US
+#define US_TIMEOUT_US 30000u /* ECHO still high this long after rising: out of range, valid (as node A) */
+#endif
+#ifndef US_OUT_OF_RANGE_CM
+#define US_OUT_OF_RANGE_CM 500.0f /* reading reported for "nothing in range" (node A HCSR04_MAX_CM, DEC-008) */
 #endif
 #ifndef TPS_MV_MIN
 #define TPS_MV_MIN 120
@@ -48,10 +51,8 @@
 #define TPS_MV_FAULT_LO 40
 #endif
 
-/* HC-SR04 datasheet: distance = echo width / 58 (cm); range 2-400 cm. */
-#define US_US_PER_CM  58u
-#define US_MIN_ECHO_US 116u   /* 2 cm   */
-#define US_MAX_ECHO_US 23200u /* 400 cm */
+/* HC-SR04 datasheet (SparkFun HCSR04.pdf): distance = echo width / 58 (cm), max range 4 m. */
+#define US_US_PER_CM 58u
 
 static void IRAM_ATTR us_echo_isr(void);
 
@@ -142,9 +143,17 @@ float io_tps_pct_from_mv(uint32_t mv)
 
 /* ---- HC-SR04 ------------------------------------------------------------------------------------
  * The echo is timed by a CHANGE interrupt, so loop() only starts a measurement (10 us TRIG pulse)
- * and later reads the result: it never waits for the echo (pulseIn would block up to 30 ms). */
+ * and later reads the result: it never waits for the echo (pulseIn would block up to 30 ms).
+ *
+ * Classification matches node A (firmware/rw612-node/drivers/hcsr04.c, DEC-008):
+ *   - ECHO already high before TRIG, or no rising edge within US_START_TIMEOUT_US -> sensor fault
+ *   - ECHO still high US_TIMEOUT_US after rising -> out of range: VALID, US_OUT_OF_RANGE_CM (no obstacle)
+ *   - echo fell -> VALID, width / 58 cm
+ * With nothing in range the module holds ECHO high for a long time (the datasheets of this module family
+ * quote about 38 ms; the SparkFun HCSR04.pdf only gives the 4 m range and uS/58), so it must not be a fault. */
 static volatile uint32_t s_us_rise_us  = 0;
 static volatile uint32_t s_us_width_us = 0;
+static volatile bool     s_us_rose     = false;
 static volatile bool     s_us_done     = false;
 static volatile bool     s_us_disturbed = false;
 
@@ -154,22 +163,22 @@ static void IRAM_ATTR us_echo_isr(void)
     if (gpio_get_level((gpio_num_t)PIN_US_ECHO) != 0)
     {
         s_us_rise_us = t;
+        s_us_rose    = true;
     }
-    else if (s_us_rise_us != 0u)
+    else if (s_us_rose && !s_us_done)
     {
         s_us_width_us = t - s_us_rise_us;
-        s_us_rise_us  = 0u;
         s_us_done     = true;
     }
 }
 
-static bool     s_us_inflight   = false;
-static uint32_t s_us_trig_us    = 0;
-static uint32_t s_us_next_ms    = 0;
-static uint32_t s_us_good_ms    = 0;
-static bool     s_us_have_good  = false;
-static float    s_us_dist_cm    = -1.0f;
-static uint32_t s_us_last_echo  = 0;
+static bool     s_us_inflight  = false;
+static uint32_t s_us_trig_us   = 0;
+static uint32_t s_us_next_ms   = 0;
+static bool     s_us_valid     = false;
+static float    s_us_dist_cm   = -1.0f;
+static uint32_t s_us_last_echo = 0;
+static const char *s_us_status = "none";
 
 void io_us_disturb(void)
 {
@@ -181,45 +190,83 @@ uint32_t io_us_last_echo_us(void)
     return s_us_last_echo;
 }
 
+const char *io_us_status(void)
+{
+    return s_us_status;
+}
+
+static void us_set_fault(const char *why)
+{
+    s_us_valid     = false;
+    s_us_dist_cm   = -1.0f;
+    s_us_last_echo = 0;
+    s_us_status    = why;
+}
+
 bool io_us_poll(uint32_t now_ms, float *dist_cm)
 {
     if (s_us_inflight)
     {
+        uint32_t now_us = (uint32_t)esp_timer_get_time();
         if (s_us_done)
         {
             s_us_inflight = false;
-            uint32_t w    = s_us_width_us;
-            s_us_last_echo = w;
-            if (!s_us_disturbed && (w >= US_MIN_ECHO_US) && (w <= US_MAX_ECHO_US))
+            if (!s_us_disturbed) /* a DHT read can delay the ISR: keep the previous state instead */
             {
-                s_us_dist_cm   = (float)w / (float)US_US_PER_CM;
-                s_us_good_ms   = now_ms;
-                s_us_have_good = true;
+                s_us_last_echo = s_us_width_us;
+                s_us_dist_cm   = (float)s_us_width_us / (float)US_US_PER_CM;
+                s_us_valid     = true;
+                s_us_status    = "ok";
             }
         }
-        else if ((uint32_t)((uint32_t)esp_timer_get_time() - s_us_trig_us) >= US_TIMEOUT_US)
+        else if (!s_us_rose)
         {
-            s_us_inflight  = false; /* no echo: skip, the hold time decides when it becomes invalid */
-            s_us_last_echo = 0;
+            if ((uint32_t)(now_us - s_us_trig_us) >= US_START_TIMEOUT_US)
+            {
+                s_us_inflight = false;
+                if (!s_us_disturbed)
+                {
+                    us_set_fault("norise"); /* ECHO never rose: sensor fault */
+                }
+            }
+        }
+        else if ((uint32_t)(now_us - s_us_rise_us) >= US_TIMEOUT_US)
+        {
+            s_us_inflight = false;
+            if (!s_us_disturbed)
+            {
+                s_us_last_echo = now_us - s_us_rise_us;
+                s_us_dist_cm   = US_OUT_OF_RANGE_CM; /* nothing in range: valid, no obstacle */
+                s_us_valid     = true;
+                s_us_status    = "range";
+            }
         }
     }
 
     if (!s_us_inflight && ((int32_t)(now_ms - s_us_next_ms) >= 0))
     {
         s_us_next_ms = now_ms + US_PERIOD_MS;
-        s_us_done      = false;
-        s_us_rise_us   = 0u;
-        s_us_disturbed = false;
-        s_us_trig_us   = (uint32_t)esp_timer_get_time();
-        digitalWrite(PIN_US_TRIG, HIGH);
-        delayMicroseconds(10); /* the only wait: the 10 us trigger pulse */
-        digitalWrite(PIN_US_TRIG, LOW);
-        s_us_inflight = true;
+        if (gpio_get_level((gpio_num_t)PIN_US_ECHO) != 0)
+        {
+            /* A previous echo is still high: the sensor is not ready (node A: BUSY, fault). */
+            us_set_fault("busy");
+        }
+        else
+        {
+            s_us_done      = false;
+            s_us_rose      = false;
+            s_us_rise_us   = 0u;
+            s_us_disturbed = false;
+            s_us_trig_us   = (uint32_t)esp_timer_get_time();
+            digitalWrite(PIN_US_TRIG, HIGH);
+            delayMicroseconds(10); /* the only wait: the 10 us trigger pulse */
+            digitalWrite(PIN_US_TRIG, LOW);
+            s_us_inflight = true;
+        }
     }
 
-    bool valid = s_us_have_good && ((uint32_t)(now_ms - s_us_good_ms) <= US_HOLD_MS);
-    *dist_cm   = valid ? s_us_dist_cm : -1.0f;
-    return valid;
+    *dist_cm = s_us_valid ? s_us_dist_cm : -1.0f;
+    return s_us_valid;
 }
 
 uint32_t io_read_brake_mv(void)

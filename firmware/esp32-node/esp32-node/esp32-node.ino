@@ -342,10 +342,10 @@ void loop()
     {
         char diag[128];
         net_diag_str(diag, sizeof(diag));
-        Serial.printf("[st] wifi=%d mqtt=%d brake=%.1f%% (%lu mV) tps=%.1f%% (%lu mV) dist=%.1f cm (echo %lu us) temp=%.1f C speed=%.1f km/h odo=%.1f m sensor_ok=%u alert=%s remote=%d tlm sent=%lu drop=%lu boots=%lu rst=%s prev=%s wd=\"%s\" %s\n",
+        Serial.printf("[st] wifi=%d mqtt=%d brake=%.1f%% (%lu mV) tps=%.1f%% (%lu mV) dist=%.1f cm (echo %lu us %s) temp=%.1f C speed=%.1f km/h odo=%.1f m sensor_ok=%u alert=%s remote=%d tlm sent=%lu drop=%lu boots=%lu rst=%s prev=%s wd=\"%s\" %s\n",
                       (int)net_wifi_connected(), (int)net_mqtt_connected(), (double)s_brake_pct,
                       (unsigned long)s_brake_mv, (double)s_tps_pct, (unsigned long)s_tps_mv, (double)s_dist_cm,
-                      (unsigned long)io_us_last_echo_us(), (double)s_temp_c, (double)s_speed.speed_kmh, (double)s_speed.odo_m, (unsigned)s_sensor_ok, alert_type_str(s_alert.type),
+                      (unsigned long)io_us_last_echo_us(), io_us_status(), (double)s_temp_c, (double)s_speed.speed_kmh, (double)s_speed.odo_m, (unsigned)s_sensor_ok, alert_type_str(s_alert.type),
                       (int)io_remote_active(now), (unsigned long)s_tlm_sent, (unsigned long)s_tlm_drop, (unsigned long)s_boot_count,
                       s_reset_reason, s_prev_rst, s_wd_reason, diag);
     }
