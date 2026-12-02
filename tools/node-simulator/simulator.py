@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fake V2V nodes: publish telemetry, per-variable sensor/ topics (2 Hz), status (with LWT) and occasional alerts over MQTT.
+"""Fake V2V nodes: publish telemetry (with a driving pattern: tps_pct, speed_kmh, odo_m, hard brakes),
+per-variable sensor/ topics (2 Hz), status (with LWT) and occasional alerts over MQTT.
 Also subscribe to v2v/{node_id}/cmd and v2v/all/cmd and log each command (no actuation).
 
 Topics and payloads follow interfaces/mqtt-topics.md and
@@ -32,7 +33,67 @@ def topic(node_id: str, leaf: str) -> str:
     return f"v2v/{node_id}/{leaf}"
 
 
-def make_telemetry(node_id: str, seq: int, ts_ms: int, rng: random.Random) -> dict:
+# Driving pattern (decision D1/D2): (duration s, tps %, brake %). The loop is 32.5 s long and has one
+# hard brake and one gentle brake. Constants are simulator-only, in the spirit of the firmware speed model defaults.
+DRIVE_PATTERN = (
+    (8.0, 100.0, 0.0),     # full throttle
+    (6.0, 60.0, 0.0),      # partial throttle
+    (1.5, 0.0, 95.0),      # hard brake (cuts ~55 km/h)
+    (6.0, 80.0, 0.0),      # back on the throttle
+    (8.0, 100.0, 0.0),
+    (3.0, 15.0, 30.0),     # gentle brake
+)
+HARD_BRAKE_PCT = 70.0       # a brake at or above this raises a hard_brake alert (same as the dashboard band)
+V_MAX_KMH, A_MAX_KMHPS, B_MAX_KMHPS, DRAG_PER_S, ROLL_KMHPS = 200.0, 10.0, 40.0, 0.02, 0.5
+
+
+class DrivingModel:
+    """Simple car: speed and odometer from a looping throttle/brake pattern. Deterministic.
+
+    Mirrors the shape of firmware/common/speed_model (accel by throttle, decel by brake, drag, roll).
+    `offset_s` shifts the pattern so two nodes do not brake at the same time.
+    """
+
+    def __init__(self, offset_s: float = 0.0, pattern=DRIVE_PATTERN, v_max_kmh: float = V_MAX_KMH):
+        self.pattern = pattern
+        self.cycle_s = sum(p[0] for p in pattern)
+        self.t = offset_s % self.cycle_s
+        self.v_max_kmh = v_max_kmh
+        self.speed_kmh = 0.0
+        self.odo_m = 0.0
+
+    def inputs(self) -> tuple[float, float]:
+        """(tps_pct, brake_pct) at the current pattern time."""
+        t = self.t % self.cycle_s
+        for duration, tps, brake in self.pattern:
+            if t < duration:
+                return tps, brake
+            t -= duration
+        return self.pattern[-1][1], self.pattern[-1][2]
+
+    def step(self, dt: float) -> tuple[float, float]:
+        """Advance dt seconds; return the (tps_pct, brake_pct) that were applied."""
+        tps, brake = self.inputs()
+        accel = 0.0 if brake > 0.0 else A_MAX_KMHPS * tps / 100.0
+        decel = B_MAX_KMHPS * brake / 100.0 + DRAG_PER_S * self.speed_kmh
+        if self.speed_kmh > 0.0:
+            decel += ROLL_KMHPS
+        self.speed_kmh = min(self.v_max_kmh, max(0.0, self.speed_kmh + (accel - decel) * dt))
+        self.odo_m += self.speed_kmh / 3.6 * dt
+        self.t += dt
+        return tps, brake
+
+    def reboot(self) -> None:
+        """Node reboot: odometer and speed restart from zero."""
+        self.speed_kmh = 0.0
+        self.odo_m = 0.0
+
+
+def make_telemetry(node_id: str, seq: int, ts_ms: int, rng: random.Random,
+                   drive: "DrivingModel | None" = None,
+                   applied: tuple[float, float] | None = None) -> dict:
+    """Telemetry sample. With `drive` and `applied` (tps, brake) the pedals, speed and odometer
+    come from the driving model; without them they are random (brake, tps) and speed/odo are omitted."""
     no_echo = rng.random() < 0.05
     temp_fault = rng.random() < 0.01
     sensor_ok = SENSOR_BRAKE
@@ -40,7 +101,7 @@ def make_telemetry(node_id: str, seq: int, ts_ms: int, rng: random.Random) -> di
         sensor_ok |= SENSOR_DIST
     if not temp_fault:
         sensor_ok |= SENSOR_TEMP
-    return {
+    sample = {
         "node_id": node_id,
         "ts_ms": ts_ms & UINT32_MAX,
         "seq": seq & UINT32_MAX,
@@ -50,21 +111,27 @@ def make_telemetry(node_id: str, seq: int, ts_ms: int, rng: random.Random) -> di
         "distance_cm": None if no_echo else round(rng.uniform(20.0, 400.0), 1),
         "sensor_ok": sensor_ok,
     }
+    if drive is not None and applied is not None:
+        sample["tps_pct"], sample["brake_pct"] = applied
+        sample["speed_kmh"] = round(drive.speed_kmh, 1)
+        sample["odo_m"] = round(drive.odo_m, 1)
+    return sample
 
 
 SENSOR_RATE_HZ = 2.0
-SENSOR_VARS_BY_NODE = {"esp32-b": ("brake_pct",)}   # every other node publishes all three
-ALL_SENSOR_VARS = ("brake_pct", "temp_c", "distance_cm")
+ALL_SENSOR_VARS = ("brake_pct", "temp_c", "distance_cm", "tps_pct", "speed_kmh")
 
 
 def make_sensor_messages(node_id: str, telemetry: dict) -> list[tuple[str, str]]:
     """Per-variable sensor/ messages (leaf, plain text) derived from a telemetry sample.
 
-    One decimal, "null" when the value is null. esp32-b publishes only brake_pct (contract).
+    One decimal, "null" when the value is null. A variable absent from the sample is not published.
     """
     out = []
-    for var in SENSOR_VARS_BY_NODE.get(node_id, ALL_SENSOR_VARS):
-        value = telemetry.get(var)
+    for var in ALL_SENSOR_VARS:
+        if var not in telemetry:
+            continue
+        value = telemetry[var]
         out.append((f"sensor/{var}", "null" if value is None else f"{value:.1f}"))
     return out
 
@@ -77,6 +144,11 @@ def make_alert(node_id: str, seq: int, ts_ms: int, rng: random.Random) -> dict:
         "alert_type": rng.choice(ALERT_TYPES),
         "severity": rng.choice(SEVERITIES),
     }
+
+
+def make_hard_brake_alert(node_id: str, seq: int, ts_ms: int) -> dict:
+    return {"node_id": node_id, "ts_ms": ts_ms & UINT32_MAX, "seq": seq & UINT16_MAX,
+            "alert_type": "hard_brake", "severity": "critical"}
 
 
 def make_status(node_id: str, online: bool) -> dict:
@@ -175,7 +247,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--rate", type=float, default=5.0,
                    help="telemetry rate in Hz per node (default: %(default)s)")
     p.add_argument("--alert-prob", type=float, default=0.02,
-                   help="probability of an alert per telemetry sample (default: %(default)s)")
+                   help="probability of a random alert per telemetry sample; hard brakes of the driving "
+                        "pattern raise hard_brake on their own. Use 0 for a clean track demo "
+                        "(default: %(default)s)")
+    p.add_argument("--reboot-after", type=float, default=0.0,
+                   help="simulate a node reboot (odo_m back to 0) every N seconds, 0 = never "
+                        "(default: %(default)s)")
     p.add_argument("--count", type=int, default=0,
                    help="stop after N telemetry messages per node, 0 = forever (default: %(default)s)")
     p.add_argument("--seed", type=int, default=None, help="random seed for reproducible runs")
@@ -225,12 +302,32 @@ def run(args: argparse.Namespace) -> int:
     t0 = time.monotonic()
     seq = 0
     alert_seq = {n: 0 for n in args.node_list}
+    # Different pattern offsets so the nodes do not brake together.
+    drives = {n: DrivingModel(offset_s=i * 17.0) for i, n in enumerate(args.node_list)}
+    braking = {n: False for n in args.node_list}
     next_sensor = 0.0
+    last_reboot = t0
+    last_step = t0
     try:
         while args.count == 0 or seq < args.count:
-            ts_ms = int((time.monotonic() - t0) * 1000)
+            now = time.monotonic()
+            ts_ms = int((now - t0) * 1000)
+            dt, last_step = now - last_step, now
+            if args.reboot_after > 0 and now - last_reboot >= args.reboot_after:
+                last_reboot = now
+                for drive in drives.values():
+                    drive.reboot()
+                print("simulated reboot: odo_m back to 0")
             for node, client in clients.items():
-                sample = make_telemetry(node, seq, ts_ms, rng)
+                applied = drives[node].step(dt)
+                sample = make_telemetry(node, seq, ts_ms, rng, drives[node], applied)
+                hard = applied[1] >= HARD_BRAKE_PCT
+                if hard and not braking[node]:
+                    alert = make_hard_brake_alert(node, alert_seq[node], ts_ms)
+                    client.publish(topic(node, "alert"), json.dumps(alert), qos=1)
+                    print(f"alert: {alert}")
+                    alert_seq[node] += 1
+                braking[node] = hard
                 client.publish(topic(node, "telemetry"), json.dumps(sample), qos=0)
                 if time.monotonic() >= next_sensor:
                     for leaf, text in make_sensor_messages(node, sample):

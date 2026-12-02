@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Simple Tkinter dashboard for MP2: shows both V2V nodes and sends commands (DEC-013..015).
 
-Gauges and live charts are fed by the per-variable topics v2v/+/sensor/{brake_pct|temp_c|distance_cm}
-(plain decimal text, "null" on a sensor fault). v2v/+/telemetry, v2v/+/alert and v2v/+/status still
-drive seq/last-seen, the online state and the alert log. Commands go to
+Gauges and live charts are fed by the per-variable topics
+v2v/+/sensor/{brake_pct|temp_c|distance_cm|tps_pct|speed_kmh} (plain decimal text, "null" on a sensor
+fault). The track view (decision D2) places each node on a circuit from the odo_m and speed_kmh of
+v2v/+/telemetry; the dashboard never integrates speed. v2v/+/alert and v2v/+/status drive the online
+state and the alert log. Commands go to
 v2v/{node_id}/cmd or v2v/all/cmd. Topics and payloads follow interfaces/mqtt-topics.md and
 interfaces/payload.schema.json. The UI is in Spanish; code and comments are in English.
 
@@ -25,6 +27,8 @@ from collections import deque
 from datetime import datetime
 
 import paho.mqtt.client as mqtt
+
+import track
 
 try:
     import tkinter as tk
@@ -54,19 +58,24 @@ UINT32_MASK = 0xFFFFFFFF
 BANNER_MS = 3000            # red banner time after a critical alert (= default command duration)
 MAX_LOG_ROWS = 200
 LEAVES = ("telemetry", "alert", "status")
-SENSOR_VARS = ("brake_pct", "temp_c", "distance_cm")   # v2v/{node}/sensor/{var}
+SENSOR_VARS = ("brake_pct", "temp_c", "distance_cm", "tps_pct", "speed_kmh")   # v2v/{node}/sensor/{var}
+GAUGE_VARS = ("speed_kmh", "tps_pct", "brake_pct", "temp_c", "distance_cm")      # card order
+CHART_VARS = ("brake_pct", "temp_c", "distance_cm")                              # live charts
 CHART_WINDOW_S = 300        # live charts show the last 5 minutes
 STALE_S = 5.0               # a gauge shows "--" when its value is older than this
 REDRAW_MS = 500             # throttled redraw (~2 Hz)
-GREEN, YELLOW, RED = "green", "yellow", "red"
+TRACK_REDRAW_MS = 100       # track markers move smoothly (~10 Hz)
+GREEN, YELLOW, RED, NEUTRAL = "green", "yellow", "red", "neutral"
 # key -> (title, unit, min, max, text shown for null). Bands use the firmware bench defaults
 # (alert_config_default, OPEN-005: calibrate): brake hard at 70 %, temp 30/35 C, obstacle 30/15 cm.
 GAUGE_SPECS = {
     "brake_pct": ("Freno", "%", 0.0, 100.0, "--"),
     "temp_c": ("Temperatura", "°C", 0.0, 60.0, "--"),
     "distance_cm": ("Distancia", "cm", 0.0, 200.0, "sin eco"),
+    "tps_pct": ("TPS", "%", 0.0, 100.0, "--"),
+    "speed_kmh": ("Velocidad", "km/h", 0.0, 200.0, "--"),   # 200 = default v_max of the speed model
 }
-BAND_COLORS = {GREEN: "#2e9e4f", YELLOW: "#f0b400", RED: "#d62728"}
+BAND_COLORS = {GREEN: "#2e9e4f", YELLOW: "#f0b400", RED: "#d62728", NEUTRAL: "#4a86c8"}
 NODE_COLORS = ("#1f5fbf", "#d9630a", "#2e9e4f", "#8e44ad")
 
 
@@ -149,6 +158,8 @@ def gauge_band(var: str, value: float) -> str:
         return RED if value >= 35.0 else YELLOW if value >= 30.0 else GREEN
     if var == "distance_cm":
         return RED if value < 15.0 else YELLOW if value < 30.0 else GREEN
+    if var in ("tps_pct", "speed_kmh"):      # no safety threshold: one neutral band
+        return NEUTRAL
     raise KeyError(var)
 
 
@@ -233,44 +244,48 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 # ---------------------------------------------------------------------------
 
 class NodeCard:
-    """One LabelFrame per node: online state, last-message age and three circular gauges."""
+    """One LabelFrame per node: online state, last-message age and five circular gauges."""
 
     def __init__(self, parent, node_id: str):
         self.node_id = node_id
         self.last_seen: float | None = None   # time.monotonic() of the last non-retained message
+        self.online: bool | None = None       # None until a status message arrives
         self.latest: dict[str, tuple[float, float | None]] = {}   # var -> (monotonic, value or None)
-        self.frame = ttk.LabelFrame(parent, text=f" {node_id} ", padding=4)
+        self.track = track.TrackNode()
+        self.tlm_speed = False                # telemetry carries speed_kmh: sensor topic not needed for the track
+        self.alert_until: float | None = None  # monotonic time until which the track marker flashes
+        self.frame = ttk.LabelFrame(parent, text=f" {node_id} ", padding=2)
         top = ttk.Frame(self.frame)
         top.pack(fill="x")
-        self.status = tk.Label(top, text="Sin estado", font=("Arial", 14, "bold"),
+        self.status = tk.Label(top, text="Sin estado", font=("Arial", 12, "bold"),
                                width=14, bg="gray", fg="white")
         self.status.pack(side="left")
         self.seen = tk.StringVar(value="Último mensaje: sin datos")
-        ttk.Label(top, textvariable=self.seen, font=("Arial", 13)).pack(side="left", padx=12)
+        ttk.Label(top, textvariable=self.seen, font=("Arial", 12)).pack(side="left", padx=12)
 
-        self.fig = Figure(figsize=(7.2, 2.1), dpi=100, facecolor="white")
+        self.fig = Figure(figsize=(6.9, 1.75), dpi=100, facecolor="white")
         self.needles, self.texts = {}, {}
-        for i, var in enumerate(SENSOR_VARS):
-            ax = self.fig.add_subplot(1, 3, i + 1)
+        for i, var in enumerate(GAUGE_VARS):
+            ax = self.fig.add_subplot(1, len(GAUGE_VARS), i + 1)
             title, _unit, lo, hi, _null = GAUGE_SPECS[var]
             ax.set_xlim(-1.25, 1.25)
-            ax.set_ylim(-0.45, 1.25)
+            ax.set_ylim(-0.55, 1.25)
             ax.set_aspect("equal")
             ax.axis("off")
-            ax.set_title(title, fontsize=15, fontweight="bold", color="#111111", pad=2)
+            ax.set_title(title, fontsize=11, fontweight="bold", color="#111111", pad=1)
             for b_lo, b_hi, color in self._bands(var):
                 f_lo = gauge_fraction(var, b_lo)
                 f_hi = gauge_fraction(var, b_hi)
                 ax.add_patch(Wedge((0, 0), 1.0, 180 * (1 - f_hi), 180 * (1 - f_lo), width=0.32,
-                                   facecolor=BAND_COLORS[color], edgecolor="white", linewidth=1.5))
-            (needle,) = ax.plot([], [], color="#111111", linewidth=3.5, solid_capstyle="round")
+                                   facecolor=BAND_COLORS[color], edgecolor="white", linewidth=1.2))
+            (needle,) = ax.plot([], [], color="#111111", linewidth=3.0, solid_capstyle="round")
             ax.add_patch(Wedge((0, 0), 0.07, 0, 360, facecolor="#111111"))
-            ax.text(-1.0, -0.16, f"{lo:g}", ha="center", fontsize=10, color="#444444")
-            ax.text(1.0, -0.16, f"{hi:g}", ha="center", fontsize=10, color="#444444")
-            self.texts[var] = ax.text(0, -0.36, "--", ha="center", va="center", fontsize=19,
+            ax.text(-1.0, -0.17, f"{lo:g}", ha="center", fontsize=8, color="#444444")
+            ax.text(1.0, -0.17, f"{hi:g}", ha="center", fontsize=8, color="#444444")
+            self.texts[var] = ax.text(0, -0.43, "--", ha="center", va="center", fontsize=11,
                                       fontweight="bold", color="#777777")
             self.needles[var] = needle
-        self.fig.subplots_adjust(left=0.01, right=0.99, top=0.88, bottom=0.02, wspace=0.05)
+        self.fig.subplots_adjust(left=0.005, right=0.995, top=0.9, bottom=0.0, wspace=0.02)
         self.canvas = FigureCanvasTkAgg(self.fig, master=self.frame)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
 
@@ -278,12 +293,15 @@ class NodeCard:
     def _bands(var: str):
         """(low, high, color) segments of the dial; same thresholds as gauge_band()."""
         _t, _u, lo, hi, _n = GAUGE_SPECS[var]
+        if var in ("tps_pct", "speed_kmh"):
+            return [(lo, hi, NEUTRAL)]
         cuts = {"brake_pct": (50.0, 70.0), "temp_c": (30.0, 35.0), "distance_cm": (15.0, 30.0)}[var]
         colors = (RED, YELLOW, GREEN) if var == "distance_cm" else (GREEN, YELLOW, RED)
         edges = (lo, *cuts, hi)
         return [(edges[i], edges[i + 1], colors[i]) for i in range(3)]
 
     def set_online(self, online: bool) -> None:
+        self.online = online
         if online:
             self.status.config(text="En línea", bg="green")
         else:
@@ -293,7 +311,7 @@ class NodeCard:
         self.latest[var] = (now, value)
 
     def refresh_gauges(self, now: float) -> None:
-        for var in SENSOR_VARS:
+        for var in GAUGE_VARS:
             stamp, value = self.latest.get(var, (None, None))
             if stamp is None or now - stamp > STALE_S:
                 value = None
@@ -311,6 +329,90 @@ class NodeCard:
     def tick(self) -> None:
         age = None if self.last_seen is None else time.monotonic() - self.last_seen
         self.seen.set(f"Último mensaje: {fmt_age(age)}")
+
+
+class TrackView:
+    """Canvas with the circuit and one marker per node (positions come from track.TrackNode)."""
+
+    MARGIN_X = 100           # room for labels around the circuit
+    MARGIN_Y = 100
+    LANE_PX = 16
+    MARKER_R = 9
+    ASPHALT_W = 30
+    GREY = "#9a9a9a"
+
+    def __init__(self, parent):
+        self.canvas = tk.Canvas(parent, bg="#f4f4f4", highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True)
+        self.items: dict[str, tuple[int, int]] = {}   # node -> (marker id, label id)
+        self.geom = (0.0, 0.0, 1.0, 1.0)              # cx, cy, width, height of the centre line
+        self.canvas.bind("<Configure>", self._on_configure)
+
+    def _on_configure(self, event) -> None:
+        w, h = max(event.width - 2 * self.MARGIN_X, 40), max(event.height - 2 * self.MARGIN_Y, 40)
+        h = min(h, 0.6 * w)
+        self.geom = (event.width / 2.0, event.height / 2.0, float(w), float(h))
+        self._draw_static()
+
+    def _draw_static(self) -> None:
+        c = self.canvas
+        c.delete("static")
+        cx, cy, w, h = self.geom
+        pts = []
+        for i in range(241):
+            x, y, _nx, _ny = track.stadium_point(i / 240.0, cx, cy, w, h)
+            pts += [x, y]
+        c.create_line(*pts, width=self.ASPHALT_W + 2 * self.LANE_PX, fill="#c9c9c9",
+                      joinstyle="round", tags="static")
+        c.create_line(*pts, width=2, fill="white", dash=(8, 8), tags="static")
+        x, y, nx, ny = track.stadium_point(0.0, cx, cy, w, h)
+        half = (self.ASPHALT_W + 2 * self.LANE_PX) / 2 + 2
+        c.create_line(x - nx * half, y - ny * half, x + nx * half, y + ny * half,
+                      width=6, fill="black", dash=(6, 6), tags="static")
+        c.create_text(x, y + half + 14, text="META", font=("Arial", 11, "bold"),
+                      fill="#333333", tags="static")
+        c.create_text(cx, cy, text=f"Pista de {track.TRACK_LENGTH_M:g} m", font=("Arial", 13),
+                      fill="#777777", tags="static")
+        c.tag_lower("static")
+
+    def update(self, nodes: list[tuple[str, "NodeCard", str]], now: float) -> None:
+        """nodes: (node id, card, color) in lane order. Redraw every marker."""
+        cx, cy, w, h = self.geom
+        count = len(nodes)
+        for idx, (node, card, color) in enumerate(nodes):
+            if node not in self.items:
+                marker = self.canvas.create_oval(0, 0, 0, 0, width=3, tags="node")
+                label = self.canvas.create_text(0, 0, font=("Arial", 11, "bold"), justify="center",
+                                                tags="node")
+                self.items[node] = (marker, label)
+            marker, label = self.items[node]
+            frac = card.track.fraction(now)
+            if frac is None:
+                self.canvas.itemconfigure(marker, state="hidden")
+                self.canvas.itemconfigure(label, state="hidden")
+                continue
+            lane = (idx - (count - 1) / 2.0) * self.LANE_PX
+            x, y, nx, ny = track.stadium_point(frac, cx, cy, w, h)
+            x, y = x + nx * lane, y + ny * lane
+            stale = card.track.stale(now, card.online is not False)
+            base = self.GREY if stale else color
+            flashing = (not stale) and track.alert_active(card.alert_until, now)
+            fill = "white" if flashing and not track.flash_on(now) else base
+            outline = "#d62728" if flashing else "white"
+            r = self.MARKER_R
+            self.canvas.coords(marker, x - r, y - r, x + r, y + r)
+            self.canvas.itemconfigure(marker, state="normal", fill=fill, outline=outline)
+            side = 1.0 if idx % 2 == 0 else -1.0   # even nodes label outside the circuit, odd inside
+            off = (self.ASPHALT_W / 2 + self.LANE_PX * (count - 1) / 2 + 14) * side
+            lx, ly = x + nx * off, y + ny * off
+            nxs = nx * side                          # direction the label extends away from the marker
+            anchor = "w" if nxs > 0.35 else "e" if nxs < -0.35 else ("n" if ny * side > 0 else "s")
+            text = (f"{node}\nsin señal" if stale else
+                    f"{node}\n{card.track.speed_kmh:.0f} km/h\nvueltas: {card.track.laps}")
+            self.canvas.coords(label, lx, ly)
+            self.canvas.itemconfigure(label, state="normal", text=text, fill=base, anchor=anchor)
+            self.canvas.tag_raise(marker)
+            self.canvas.tag_raise(label)
 
 
 class DashboardApp:
@@ -333,20 +435,25 @@ class DashboardApp:
         self.broker_text, self.user = broker_text, user
 
         root.title("V2V Motorsport — Dashboard MP2")
-        root.geometry("1400x860")
+        # Fit 1366x768 (taskbar included): never ask for more than the screen offers.
+        width = min(1340, root.winfo_screenwidth() - 10)
+        height = min(690, root.winfo_screenheight() - 80)   # + title bar + taskbar
+        root.geometry(f"{width}x{height}+0+0")
+        root.minsize(1000, 600)
         style = ttk.Style()
-        style.configure(".", font=("Arial", 12))
-        style.configure("Treeview", rowheight=26, font=("Arial", 12))
-        style.configure("Treeview.Heading", font=("Arial", 12, "bold"))
-        style.configure("TLabelframe.Label", font=("Arial", 13, "bold"))
-        self.conn = tk.Label(root, text="● Conectando...", fg="gray", anchor="w", font=("Arial", 12))
-        self.conn.pack(fill="x", padx=10, pady=(6, 0))
-        self.banner = tk.Label(root, text="Sin alerta crítica activa", font=("Arial", 20, "bold"),
-                               bg="#e6e6e6", fg="#444444", pady=6)
-        self.banner.pack(fill="x", padx=10, pady=6)
+        style.configure(".", font=("Arial", 11))
+        style.configure("Treeview", rowheight=22, font=("Arial", 11))
+        style.configure("Treeview.Heading", font=("Arial", 11, "bold"))
+        style.configure("TLabelframe.Label", font=("Arial", 12, "bold"))
+        style.configure("TNotebook.Tab", font=("Arial", 12, "bold"), padding=(14, 3))
+        self.conn = tk.Label(root, text="● Conectando...", fg="gray", anchor="w", font=("Arial", 11))
+        self.conn.pack(fill="x", padx=10, pady=(3, 0))
+        self.banner = tk.Label(root, text="Sin alerta crítica activa", font=("Arial", 16, "bold"),
+                               bg="#e6e6e6", fg="#444444", pady=2)
+        self.banner.pack(fill="x", padx=10, pady=3)
 
         bottom = ttk.Frame(root)
-        bottom.pack(side="bottom", fill="x", padx=10, pady=(6, 10))   # packed first: never squeezed out
+        bottom.pack(side="bottom", fill="x", padx=10, pady=(3, 6))   # packed first: never squeezed out
         self._build_command_panel(bottom)
         self._build_log(bottom)
 
@@ -356,7 +463,12 @@ class DashboardApp:
         self.nodes_frame.pack(side="left", fill="both", expand=True)
         for node in self.configured:
             self._ensure_card(node)
-        self._build_charts(body)
+        self.tabs = ttk.Notebook(body)
+        self.tabs.pack(side="left", fill="both", expand=True, padx=(6, 0), pady=2)
+        track_tab = ttk.Frame(self.tabs)
+        self.tabs.add(track_tab, text="Pista")
+        self.track_view = TrackView(track_tab)
+        self._build_charts(self.tabs)
 
         client.on_connect = self._on_connect
         client.on_disconnect = self._on_disconnect
@@ -364,27 +476,30 @@ class DashboardApp:
         self.root.after(100, self._drain)
         self.root.after(1000, self._tick)
         self.root.after(REDRAW_MS, self._redraw)
+        self.root.after(TRACK_REDRAW_MS, self._redraw_track)
 
     # -- widgets -----------------------------------------------------------
 
     def _ensure_card(self, node: str) -> NodeCard:
         if node not in self.cards:
             card = NodeCard(self.nodes_frame, node)
-            card.frame.pack(side="top", fill="both", expand=True, pady=2)
+            card.frame.pack(side="top", fill="both", expand=True, pady=1)
             self.cards[node] = card
         self.known.add(node)
         return self.cards[node]
 
+    def _node_order(self) -> list[str]:
+        return self.configured + sorted(n for n in self.known if n not in self.configured)
+
     def _node_color(self, node: str) -> str:
-        order = self.configured + sorted(n for n in self.known if n not in self.configured)
-        return NODE_COLORS[order.index(node) % len(NODE_COLORS)]
+        return NODE_COLORS[self._node_order().index(node) % len(NODE_COLORS)]
 
     def _build_charts(self, parent) -> None:
-        frame = ttk.LabelFrame(parent, text=" Últimos 5 minutos ", padding=4)
-        frame.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=2)
-        self.chart_fig = Figure(figsize=(6.0, 6.2), dpi=100, facecolor="white")
+        frame = ttk.Frame(parent, padding=2)
+        parent.add(frame, text="Gráficas (5 min)")
+        self.chart_fig = Figure(figsize=(6.0, 5.4), dpi=100, facecolor="white")
         self.chart_axes = {}
-        for i, var in enumerate(SENSOR_VARS):
+        for i, var in enumerate(CHART_VARS):
             title, unit, lo, hi, _n = GAUGE_SPECS[var]
             ax = self.chart_fig.add_subplot(3, 1, i + 1)
             ax.set_facecolor("white")
@@ -404,7 +519,7 @@ class DashboardApp:
         self.chart_canvas.get_tk_widget().pack(fill="both", expand=True)
 
     def _build_command_panel(self, parent) -> None:
-        panel = ttk.LabelFrame(parent, text=" Comandos ", padding=8)
+        panel = ttk.LabelFrame(parent, text=" Comandos ", padding=4)
         panel.pack(side="left", fill="y", padx=(0, 8))
         ttk.Label(panel, text="Destino:").grid(row=0, column=0, sticky="w", pady=2)
         self.target = ttk.Combobox(panel, state="readonly", width=12,
@@ -419,18 +534,18 @@ class DashboardApp:
         self.duration = tk.StringVar(value=str(DEFAULT_DURATION_MS))
         ttk.Spinbox(panel, from_=MIN_DURATION_MS, to=MAX_DURATION_MS, increment=100, width=11,
                     textvariable=self.duration).grid(row=2, column=1, padx=6)
-        ttk.Button(panel, text="Enviar alerta", command=self.send_alert).grid(row=3, column=0, pady=6)
+        ttk.Button(panel, text="Enviar alerta", command=self.send_alert).grid(row=3, column=0, pady=3)
         ttk.Button(panel, text="Apagar alerta", command=self.send_clear).grid(row=3, column=1)
         self.relay = tk.BooleanVar(value=False)
         ttk.Checkbutton(panel, text="Reenviar frenado brusco\na los demás nodos",
-                        variable=self.relay).grid(row=4, column=0, columnspan=2, sticky="w", pady=(4, 0))
+                        variable=self.relay).grid(row=4, column=0, columnspan=2, sticky="w", pady=(2, 0))
 
     def _build_log(self, parent) -> None:
         frame = ttk.LabelFrame(parent, text=" Registro de alertas y comandos ", padding=4)
         frame.pack(side="left", fill="both", expand=True)
-        self.log = ttk.Treeview(frame, columns=("hora", "nodo", "tipo", "sev"), show="headings", height=5)
+        self.log = ttk.Treeview(frame, columns=("hora", "nodo", "tipo", "sev"), show="headings", height=4)
         for col, title, width in (("hora", "Hora", 90), ("nodo", "Nodo", 140),
-                                  ("tipo", "Tipo", 300), ("sev", "Severidad", 110)):
+                                  ("tipo", "Tipo", 260), ("sev", "Severidad", 100)):
             self.log.heading(col, text=title)
             self.log.column(col, width=width, anchor="w")
         self.log.tag_configure("critical", foreground="red")
@@ -502,6 +617,14 @@ class DashboardApp:
         self.chart_canvas.draw_idle()
         self.root.after(REDRAW_MS, self._redraw)
 
+    def _redraw_track(self) -> None:
+        """Markers at ~10 Hz: real odo_m, extrapolated for at most one telemetry period."""
+        now = time.monotonic()
+        order = self._node_order()
+        nodes = [(n, self.cards[n], self._node_color(n)) for n in order if n in self.cards]
+        self.track_view.update(nodes, now)
+        self.root.after(TRACK_REDRAW_MS, self._redraw_track)
+
     def _show_conn(self, ok: bool, reason: str) -> None:
         if ok:
             self.conn.config(text=f"● Conectado a {self.broker_text} como {self.user}", fg="green")
@@ -518,7 +641,10 @@ class DashboardApp:
             now = time.monotonic()
             card.last_seen = now
             card.set_value(var, value, now)
-            self.store.add(node, var, value, now)
+            if var in CHART_VARS:
+                self.store.add(node, var, value, now)
+            if var == "speed_kmh" and value is not None and not card.tlm_speed:
+                card.track.update_speed(value, now)   # only when telemetry has no speed_kmh
             return
         parsed = parse_message(topic, payload)
         if parsed is None:
@@ -534,11 +660,17 @@ class DashboardApp:
                 card.set_online(data["state"] == "online")
         elif leaf == "alert":
             self._handle_alert(node, data)
-        # telemetry: only seq / last-seen here; values come from the sensor/ topics
+        elif leaf == "telemetry" and not retained:
+            odo, speed = track.parse_track_fields(data)
+            card.tlm_speed = card.tlm_speed or speed is not None
+            if card.track.update(odo, speed, time.monotonic()):
+                self._log_row(node, "odo_m bajó: nodo reiniciado, vueltas a 0", "-")
+        # telemetry: seq / last-seen and the track position; gauge values come from the sensor/ topics
 
     def _handle_alert(self, node: str, data: dict) -> None:
         alert_type, severity = data.get("alert_type", "?"), data.get("severity", "?")
         self._log_row(node, alert_type, severity, "critical" if severity == "critical" else "")
+        self.cards[node].alert_until = time.monotonic() + track.ALERT_FLASH_S
         if severity == "critical":
             self._show_banner(f"ALERTA CRÍTICA — {node} / {alert_type}")
         key = (node, data.get("seq", -1))

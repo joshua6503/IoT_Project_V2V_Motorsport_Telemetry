@@ -1,8 +1,11 @@
 # node-simulator
 
-Fake nodes (default `rw612-a` and `esp32-b`) that publish schema-valid telemetry, retained
-per-variable `sensor/{brake_pct|temp_c|distance_cm}` topics (2 Hz; `esp32-b` only `brake_pct`), retained
-status with LWT, and random alerts. Lets the dashboard and integration tests run without hardware.
+Fake nodes (default `rw612-a` and `esp32-b`) that publish schema-valid telemetry, per-variable
+`sensor/{brake_pct|temp_c|distance_cm|tps_pct|speed_kmh}` topics (2 Hz), retained status with LWT, and alerts.
+Each node follows a looping driving pattern (full throttle, partial throttle, a hard brake of ~55 km/h,
+a gentle brake), so telemetry carries `tps_pct`, `brake_pct`, `speed_kmh` and `odo_m` (contract v0.4).
+Every hard brake also publishes a `hard_brake`/`critical` alert. The second node runs the same pattern
+17 s later. Speed model constants live in the simulator only. Lets the dashboard and integration tests run without hardware.
 
 ```powershell
 python -m venv .venv
@@ -24,7 +27,8 @@ python tools/node-simulator/simulator.py                     # asks the password
 | `--nodes` | | `rw612-a,esp32-b` | comma-separated node ids |
 | `--node-id` | | | single node (overrides `--nodes`) |
 | `--rate` | | `5` | telemetry Hz per node |
-| `--alert-prob` | | `0.02` | alert probability per sample per node |
+| `--alert-prob` | | `0.02` | random-alert probability per sample per node (`0` = only hard-brake alerts) |
+| `--reboot-after` | | `0` | simulate a reboot (odo_m back to 0) every N s, 0 = never |
 | `--count` | | `0` | stop after N samples per node (0 = forever) |
 | `--seed` | | none | reproducible values |
 

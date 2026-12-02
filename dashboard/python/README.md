@@ -41,12 +41,22 @@ Pide la contraseña del usuario MQTT con entrada oculta. Nunca se guarda en un a
 - **Una tarjeta por nodo** (`rw612-a`, `esp32-b`; aparece otra si llega un nodo nuevo):
   - *En línea / Fuera de línea*, según el estado retenido del nodo (LWT).
   - *Último mensaje*: hace cuántos segundos llegó algo del nodo.
-  - Tres indicadores circulares: *Freno* (%), *Temperatura* (°C) y *Distancia* (cm). Se alimentan de los
-    topics `v2v/+/sensor/{brake_pct|temp_c|distance_cm}`. Franjas verde/amarillo/rojo (umbrales por defecto
+  - Cinco indicadores circulares: *Velocidad* (km/h), *TPS* (%), *Freno* (%), *Temperatura* (°C) y
+    *Distancia* (cm). Se alimentan de los topics `v2v/+/sensor/{speed_kmh|tps_pct|brake_pct|temp_c|distance_cm}`.
+    Velocidad y TPS son de una sola franja azul (no tienen umbral de seguridad). Franjas verde/amarillo/rojo (umbrales por defecto
     del firmware, por calibrar, OPEN-005): freno 50/70 %, temperatura 30/35 °C, distancia 30/15 cm (invertida:
     cerca es rojo). Muestra «--» (o «sin eco» en distancia) si el valor es `null`, si el nodo no publica esa
     variable (`esp32-b` solo publica freno) o si el último dato tiene más de 5 s.
-- **Gráficas en vivo** de los últimos 5 minutos, una por variable, con los dos nodos en la misma gráfica.
+- **Pista** (pestaña por defecto, decisión D2): circuito cerrado de `TRACK_LENGTH_M` = 1000 m (PROPUESTO, se
+  cambia en `track.py`) con línea de meta. Cada nodo es un punto del color de su tarjeta en la posición
+  `odo_m mod longitud`, con su nombre, velocidad en km/h y vueltas completadas. Solo usa `odo_m` y `speed_kmh`
+  del `telemetry`; **no integra la velocidad**. Entre mensajes extrapola con la última velocidad como máximo un
+  periodo de telemetría (0.2 s) y luego salta al siguiente `odo_m` real. Un nodo sin mensajes por más de 2 s
+  o fuera de línea se dibuja gris («sin señal»). Un nodo con alerta parpadea (borde rojo) 3 s. Si `odo_m`
+  baja (el nodo se reinició) las vueltas vuelven a 0 y queda una fila en el registro. Un frenado brusco se ve
+  como el punto que casi se detiene y la velocidad que cae. La lógica pura está en `track.py`
+  (`tests/integration/test_track.py`).
+- **Gráficas en vivo** (pestaña «Gráficas (5 min)») de los últimos 5 minutos, una por variable, con los dos nodos en la misma gráfica.
   Un `null` corta la línea. Se redibujan a ~2 Hz.
 - **Registro**: una fila por alerta recibida (hora, nodo, tipo, severidad; en rojo las críticas) y por
   cada comando enviado (en azul, nodo `→ destino`). Guarda las últimas 200.
@@ -64,6 +74,8 @@ comandos (falta el firmware); el simulador (`tools/node-simulator`) sí los regi
 
 Las alertas, el estado y el último mensaje siguen saliendo de `v2v/+/alert`, `v2v/+/status` y `v2v/+/telemetry`.
 
+La ventana mide 1340x690 (se reduce si la pantalla es más chica) para entrar en 1366x768.
+
 ## Prueba sin placas
 
 ```powershell
@@ -72,3 +84,7 @@ Las alertas, el estado y el último mensaje siguen saliendo de `v2v/+/alert`, `v
 # terminal 2
 .venv\Scripts\python dashboard/python/dashboard.py --nodes sim-01,sim-02
 ```
+
+El simulador conduce cada nodo con un patrón de acelerador/freno (incluye frenados bruscos que además
+publican `hard_brake`) y envía `tps_pct`, `speed_kmh` y `odo_m`. Para ver la pista sin alertas aleatorias
+añade `--alert-prob 0`; con `--reboot-after 60` simula un reinicio de los nodos.
