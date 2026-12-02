@@ -34,6 +34,11 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
   6. BLE stack calls in `services/`; `fsl_*` includes only in `board/`.
   7. `configMAX_PRIORITIES` 5 -> 10, keep sense > tlm > lcd, give EdgeFast the priorities it expects.
   8. Random initial `seq` at boot; `configTOTAL_HEAP_SIZE` 160 KiB, then tune with `heap_min`.
+- Node B flash read with `esptool flash-id` (COM5, read only, nothing flashed): ESP32-D0WD-V3 rev v3.1, **4 MB** flash (manufacturer 0x68,
+  device 0x4016, 3.3 V). Condition of decision 1 met: `huge_app` approved. Measured with `arduino-cli`: node B 1,055,879 B (80 % of the
+  default 1.25 MB app partition) with `BLE_ENABLE 0`; 1,784,826 B (56 % of 3 MB) with BLE wired and `PartitionScheme=huge_app`; with the default
+  partition the BLE build does not link. A sketch-folder `partitions.csv` does not lift that size check, so the scheme is chosen in the IDE menu / `--board-options`.
+- `node_ble` for node B written (not yet bench-tested): commits `8573b5e` (module, `BLE_ENABLE 0` default) and the wiring commit (hooks in `esp32-node.ino`).
 - Contract step done: `interfaces/ble-gatt.md` replaced by `interfaces/ble-adv.md` (v0.2), `v2v_protocol.h` v0.2 (`V2V_FLAG_CLEAR`,
   `V2V_BLE_*` constants, minor 1 -> 2), MQTT contract v0.5 (optional `ble_rx`, `ble_tx`). Order: pure logic `firmware/common/v2v_adv` next;
   ESP32 integration after the node B HC-SR04 timeout commit; RW612 integration after the commit that closes OPEN-014.

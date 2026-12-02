@@ -233,6 +233,22 @@ Arduino IDE only compiles files **inside the sketch folder** (including `src/`).
 
 **Never edit `src/v2v_protocol.h` by hand.**
 
+## V2V over BLE advertising (`BLE_ENABLE`, off by default)
+
+`node_ble.{h,cpp}` broadcasts a burst when a **local** alert starts or ends and scans for the other node's packets
+(`interfaces/ble-adv.md`, ADR-0006). A received alert goes through `io_remote_alert()` / `io_remote_clear()`, the same calls
+as an MQTT `cmd`, and is never re-broadcast. Library: the built-in Arduino `BLE` (Bluedroid) of core 3.3.8.
+
+- `config.h`: `#define BLE_ENABLE 1`. With 0 (the default in `config.example.h`) no BLE code is built and the image is unchanged.
+- **Partition scheme is required:** BLE adds about 730 KB of flash (measured 2026-12-01: 1,055,879 B without BLE, 1,784,826 B with BLE and
+  the committed sketch), which does not fit the default 1.25 MB app partition (build error `text section exceeds available space in board`).
+  Arduino IDE: *Tools -> Partition Scheme -> Huge APP (3MB No OTA/1MB SPIFFS)*. Arduino CLI: add `--board-options PartitionScheme=huge_app`.
+  The NVS partition keeps the same offset and size, so the stored boot counter survives. A `partitions.csv` in the sketch folder does **not**
+  lift the size limit check (it is taken from the menu), so none is committed.
+- Flash size of node B read with `esptool flash-id` on 2026-12-01: **4 MB** (ESP32-D0WD-V3 rev v3.1, manufacturer 0x68, device 0x4016), so `huge_app` fits.
+- Serial: `[ble] ready ...` at start, `[ble] tx ...`, `[ble] rx alert ... (BLE, no broker)`; the `[st]` line adds
+  `ble= tx= rx= dup= bad= self= unk= qdrop=`; telemetry gains `ble_rx` and `ble_tx` (contract v0.5).
+
 ## Build
 
 Libraries (Library Manager, or `arduino-cli lib install`): **DHT sensor library** 1.4.7 and
@@ -241,7 +257,7 @@ CI installs the same versions.
 
 1. Arduino IDE → Boards Manager → install **esp32 by Espressif Systems**.
    Version 3.3.8. Board: *ESP32 Dev Module* (`esp32:esp32:esp32`). Exact dev-kit model: TBD (`hardware/bom.md`).
-2. From the repo root (PowerShell):
+2. (With `BLE_ENABLE 1`: select the *Huge APP* partition scheme, see above.) From the repo root (PowerShell):
 
    ```powershell
    python tools/sync_protocol.py

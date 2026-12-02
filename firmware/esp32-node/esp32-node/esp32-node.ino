@@ -1,7 +1,7 @@
 /**
  * esp32-node.ino - secondary V2V node B (ESP32 classic, Arduino core).
  *
- * Phase F2/F5: Wi-Fi + MQTT only (no BLE yet, see interfaces/ and ARQUITECTURA §8).
+ * Phase F2/F5: Wi-Fi + MQTT, plus V2V over BLE advertising when BLE_ENABLE is 1 (node_ble.*, ADR-0006).
  *  - brake pot, TPS pot, HC-SR04 distance, DHT11 temperature -> alert_evaluate() (firmware/common)
  *    -> hard_brake / obstacle / overtemp alerts, like node A
  *  - BOOT button -> manual alert (info) + node-local confirmation
@@ -16,6 +16,7 @@
 
 #include "config.h"
 #include "node_dht.h"
+#include "node_ble.h"
 #include "node_io.h"
 #include "node_lcd.h"
 #include "node_net.h"
@@ -125,6 +126,7 @@ static void raise_alert(v2v_alert_type_t type, v2v_severity_t sev, uint32_t now)
                      "{\"node_id\":\"%s\",\"ts_ms\":%lu,\"seq\":%u,\"alert_type\":\"%s\",\"severity\":\"%s\"}",
                      NODE_ID_STR, (unsigned long)now, (unsigned)s_alert_seq,
                      alert_type_str(type), severity_str(sev));
+    ble_tx(type, sev, false, now); /* V2V broadcast of a LOCAL alert; a received alert never reaches here (no loops) */
     bool sent = net_publish_alert(json, n);
     Serial.printf("[alert] %s/%s seq=%u %s\n", alert_type_str(type), severity_str(sev),
                   (unsigned)s_alert_seq, sent ? "published" : "NOT published (mqtt down)");
@@ -170,6 +172,10 @@ static void sample_sensors(uint32_t now)
     {
         raise_alert(s_alert.type, s_alert.severity, now);
     }
+    if ((s_alert.type == V2V_ALERT_NONE) && (s_last_alert_type != V2V_ALERT_NONE))
+    {
+        ble_tx(s_last_alert_type, s_last_alert_sev, true, now); /* the local alert ended: tell the other node */
+    }
     s_last_alert_type = s_alert.type;
     s_last_alert_sev  = s_alert.severity;
 
@@ -204,6 +210,15 @@ static void publish_telemetry(uint32_t now)
     len = json_opt(json, sizeof(json), len, "distance_cm", (s_sensor_ok & ALERT_SENSOR_DIST) != 0u, s_dist_cm);
     len = json_opt(json, sizeof(json), len, "speed_kmh", true, s_speed.speed_kmh);
     len = json_opt(json, sizeof(json), len, "odo_m", true, s_speed.odo_m);
+#if BLE_ENABLE
+    {
+        ble_stats_t bs;
+        ble_stats(&bs);
+        int m = snprintf(json + len, sizeof(json) - len, ",\"ble_rx\":%lu,\"ble_tx\":%lu", (unsigned long)bs.rx,
+                         (unsigned long)bs.tx);
+        len   = ((m > 0) && ((size_t)m < sizeof(json) - len)) ? len + (size_t)m : len;
+    }
+#endif
     int n = snprintf(json + len, sizeof(json) - len, ",\"sensor_ok\":%u}", (unsigned)s_sensor_ok);
     len   = ((n > 0) && ((size_t)n < sizeof(json) - len)) ? len + (size_t)n : len;
     s_tlm_seq++; /* counts every sample, so a gap on the broker means loss */
@@ -278,6 +293,7 @@ void setup()
     speed_model_init(&s_speed, NULL); /* defaults (target, to validate) */
     alert_init(&s_alert_ctx, NULL); /* bench defaults from firmware/common (ASSUMPTION, OPEN-005) */
     net_init();
+    ble_start(); /* no-op with BLE_ENABLE 0; after net_init(): Wi-Fi first, then BLE (coexistence) */
 
     uint32_t now     = millis();
     s_next_brake_ms  = now;
@@ -314,6 +330,27 @@ void loop()
         publish_sensor();
     }
 
+    /* V2V alerts heard over BLE: the same actuation as an MQTT cmd, no broker involved; never re-broadcast. */
+    ble_event_t bev;
+    while (ble_poll(&bev))
+    {
+        if (bev.cmd.kind == ALERT_CMD_ALERT)
+        {
+            alert_t ra = {bev.cmd.alert_type, bev.cmd.severity, false};
+            io_remote_alert(&ra, bev.cmd.duration_ms, now);
+            Serial.printf("[ble] rx alert %s/%s %lu ms from=%s seq=%lu rssi=%d (BLE, no broker)\n",
+                          alert_type_str(bev.cmd.alert_type), severity_str(bev.cmd.severity),
+                          (unsigned long)bev.cmd.duration_ms, bev.cmd.source_node, (unsigned long)bev.cmd.seq,
+                          (int)bev.rssi);
+        }
+        else
+        {
+            io_remote_clear(now);
+            Serial.printf("[ble] rx clear from=%s seq=%lu rssi=%d (BLE, no broker)\n", bev.cmd.origin,
+                          (unsigned long)bev.cmd.seq, (int)bev.rssi);
+        }
+    }
+
     /* Remote commands (DEC-013): actuate only, never publish an alert (no loops). */
     net_cmd_t cmd;
     while (net_cmd_poll(&cmd))
@@ -342,11 +379,15 @@ void loop()
     {
         char diag[128];
         net_diag_str(diag, sizeof(diag));
-        Serial.printf("[st] wifi=%d mqtt=%d brake=%.1f%% (%lu mV) tps=%.1f%% (%lu mV) dist=%.1f cm (echo %lu us %s) temp=%.1f C speed=%.1f km/h odo=%.1f m sensor_ok=%u alert=%s remote=%d tlm sent=%lu drop=%lu boots=%lu rst=%s prev=%s wd=\"%s\" %s\n",
+        ble_stats_t bs;
+        ble_stats(&bs);
+        Serial.printf("[st] wifi=%d mqtt=%d brake=%.1f%% (%lu mV) tps=%.1f%% (%lu mV) dist=%.1f cm (echo %lu us %s) temp=%.1f C speed=%.1f km/h odo=%.1f m sensor_ok=%u alert=%s remote=%d tlm sent=%lu drop=%lu boots=%lu rst=%s prev=%s wd=\"%s\" ble=%d tx=%lu rx=%lu dup=%lu bad=%lu self=%lu unk=%lu qdrop=%lu/%lu %s\n",
                       (int)net_wifi_connected(), (int)net_mqtt_connected(), (double)s_brake_pct,
                       (unsigned long)s_brake_mv, (double)s_tps_pct, (unsigned long)s_tps_mv, (double)s_dist_cm,
                       (unsigned long)io_us_last_echo_us(), io_us_status(), (double)s_temp_c, (double)s_speed.speed_kmh, (double)s_speed.odo_m, (unsigned)s_sensor_ok, alert_type_str(s_alert.type),
                       (int)io_remote_active(now), (unsigned long)s_tlm_sent, (unsigned long)s_tlm_drop, (unsigned long)s_boot_count,
-                      s_reset_reason, s_prev_rst, s_wd_reason, diag);
+                      s_reset_reason, s_prev_rst, s_wd_reason, (int)ble_ready(), (unsigned long)bs.tx,
+                      (unsigned long)bs.rx, (unsigned long)bs.dup, (unsigned long)bs.bad, (unsigned long)bs.self,
+                      (unsigned long)bs.unknown, (unsigned long)bs.rx_drop, (unsigned long)bs.tx_drop, diag);
     }
 }
