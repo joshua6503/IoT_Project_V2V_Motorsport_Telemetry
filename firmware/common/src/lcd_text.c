@@ -99,6 +99,16 @@ void lcd_text_line2(char out[LCD_TEXT_BUF], const lcd_dash_t *d)
     char t[4];
     char b[4];
     char tmp[32];
+    if ((d->remote_src == LCD_SRC_BLE) || (d->remote_src == LCD_SRC_MQTT))
+    {
+        const char *src = (d->remote_src == LCD_SRC_BLE) ? "BLE" : "MQT";
+        const char *sev = (d->remote_sev == V2V_SEVERITY_CRITICAL) ? "CRIT"
+                          : (d->remote_sev == V2V_SEVERITY_WARNING) ? "WARN"
+                                                                    : "INFO";
+        (void)snprintf(tmp, sizeof tmp, "%s %-6.6s %s", src, lcd_text_alert(d->remote_type), sev);
+        pad16(out, tmp);
+        return;
+    }
     pct3(t, d->tps_valid, d->tps_pct);
     pct3(b, d->brake_valid, d->brake_pct);
     (void)snprintf(tmp, sizeof tmp, "T%-3s B%-3s %-6.6s", t, b, lcd_text_alert(d->alert_type));

@@ -4,6 +4,16 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
 ## 2026-12-02
 
+- F5 BLE step 1, node B on the bench with `BLE_ENABLE 1` + `huge_app` (+ LCD): first run aborted after 24 s (heap
+  exhaustion in the Bluedroid scan callback, 24.8 KB free after BLE init). Fix: release classic-BT controller memory and
+  start the controller BLE-only before `BLEDevice::init()` (45.6 KB after init, ~32.7 KB steady, min 28.8 KB, flat over
+  15 min; Wi-Fi/MQTT 5 msg/s, `pubfail=0`). nRF Connect (iPhone) sees the bursts: non-connectable, `0xFFFF` + the 16-byte
+  packet, decoded and CRC-checked by hand (seq 37717, `manual`/`info`, node 0x0002). nRF Connect labels 0xFFFF "Bluetooth
+  SIG Specification Reserved Default Vendor ID ..." (supporting evidence only, SIG document still not consulted).
+  Contract `ble-adv.md` v0.3: Complete Local Name element (`V2V-A` / `V2V-B`, 27 of 31 bytes, 30 with Flags), receivers
+  never match on it. `lcd_text`: line 2 shows the remote alert source (`BLE` / `MQT`); a zero-initialised `lcd_dash_t`
+  gives the old output (node A rebuilt headless, 0 errors).
+
 - Node A bench (Joshua + session): Pmod J7-3 (GPIO_46, brake input, `kADC_CH4`) found shorted to GND on the board
   (continuity measured unpowered, wire removed); the brake read the ADC floor with or without the TPS read. Likely
   over-voltage during a wire swap (suspected, not proven). Fallback decided by Joshua: brake on A0 (J4-2, GPIO_42,

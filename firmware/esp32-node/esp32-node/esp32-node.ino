@@ -37,6 +37,9 @@ static float    s_dist_cm    = -1.0f; /* < 0: no valid distance */
 static float    s_temp_c     = -127.0f;
 static v2v_alert_type_t s_last_alert_type = V2V_ALERT_NONE; /* last (type, severity) seen, to publish edges */
 static v2v_severity_t   s_last_alert_sev  = V2V_SEVERITY_INFO;
+/* Remote alert shown on the LCD: where it came from (BLE or MQTT cmd), set when it is applied. */
+static lcd_src_t        s_rem_src         = LCD_SRC_NONE;
+static alert_t          s_rem_alert       = {V2V_ALERT_NONE, V2V_SEVERITY_INFO, false};
 static uint8_t  s_sensor_ok  = 0;
 static bool     s_tps_valid  = false;
 static uint32_t s_tlm_seq    = 0;
@@ -188,6 +191,12 @@ static void sample_sensors(uint32_t now)
     d.brake_valid   = brake_ok;
     d.brake_pct     = s_brake_pct;
     d.alert_type    = s_alert.type;
+    if ((s_rem_src != LCD_SRC_NONE) && io_remote_active(now))
+    {
+        d.remote_src  = s_rem_src; /* line 2 says BLE or MQT: proof of the path in the demo */
+        d.remote_type = s_rem_alert.type;
+        d.remote_sev  = s_rem_alert.severity;
+    }
     lcd_post(&d);
 }
 
@@ -338,6 +347,8 @@ void loop()
         {
             alert_t ra = {bev.cmd.alert_type, bev.cmd.severity, false};
             io_remote_alert(&ra, bev.cmd.duration_ms, now);
+            s_rem_src   = LCD_SRC_BLE;
+            s_rem_alert = ra;
             Serial.printf("[ble] rx alert %s/%s %lu ms from=%s seq=%lu rssi=%d (BLE, no broker)\n",
                           alert_type_str(bev.cmd.alert_type), severity_str(bev.cmd.severity),
                           (unsigned long)bev.cmd.duration_ms, bev.cmd.source_node, (unsigned long)bev.cmd.seq,
@@ -359,6 +370,8 @@ void loop()
         {
             alert_t ra = {cmd.alert_type, cmd.severity, false};
             io_remote_alert(&ra, cmd.duration_ms, now);
+            s_rem_src   = LCD_SRC_MQTT;
+            s_rem_alert = ra;
             Serial.printf("[cmd] applied alert %s/%s %lu ms origin=%s seq=%lu source=%s\n",
                           alert_type_str(cmd.alert_type), severity_str(cmd.severity),
                           (unsigned long)cmd.duration_ms, cmd.origin, (unsigned long)cmd.seq,
@@ -381,13 +394,14 @@ void loop()
         net_diag_str(diag, sizeof(diag));
         ble_stats_t bs;
         ble_stats(&bs);
-        Serial.printf("[st] wifi=%d mqtt=%d brake=%.1f%% (%lu mV) tps=%.1f%% (%lu mV) dist=%.1f cm (echo %lu us %s) temp=%.1f C speed=%.1f km/h odo=%.1f m sensor_ok=%u alert=%s remote=%d tlm sent=%lu drop=%lu boots=%lu rst=%s prev=%s wd=\"%s\" ble=%d tx=%lu rx=%lu dup=%lu bad=%lu self=%lu unk=%lu qdrop=%lu/%lu %s\n",
+        Serial.printf("[st] wifi=%d mqtt=%d brake=%.1f%% (%lu mV) tps=%.1f%% (%lu mV) dist=%.1f cm (echo %lu us %s) temp=%.1f C speed=%.1f km/h odo=%.1f m sensor_ok=%u alert=%s remote=%d tlm sent=%lu drop=%lu boots=%lu rst=%s prev=%s wd=\"%s\" ble=%d tx=%lu rx=%lu dup=%lu bad=%lu self=%lu unk=%lu qdrop=%lu/%lu heap=%lu hmin=%lu %s\n",
                       (int)net_wifi_connected(), (int)net_mqtt_connected(), (double)s_brake_pct,
                       (unsigned long)s_brake_mv, (double)s_tps_pct, (unsigned long)s_tps_mv, (double)s_dist_cm,
                       (unsigned long)io_us_last_echo_us(), io_us_status(), (double)s_temp_c, (double)s_speed.speed_kmh, (double)s_speed.odo_m, (unsigned)s_sensor_ok, alert_type_str(s_alert.type),
                       (int)io_remote_active(now), (unsigned long)s_tlm_sent, (unsigned long)s_tlm_drop, (unsigned long)s_boot_count,
                       s_reset_reason, s_prev_rst, s_wd_reason, (int)ble_ready(), (unsigned long)bs.tx,
                       (unsigned long)bs.rx, (unsigned long)bs.dup, (unsigned long)bs.bad, (unsigned long)bs.self,
-                      (unsigned long)bs.unknown, (unsigned long)bs.rx_drop, (unsigned long)bs.tx_drop, diag);
+                      (unsigned long)bs.unknown, (unsigned long)bs.rx_drop, (unsigned long)bs.tx_drop,
+                      (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(), diag);
     }
 }

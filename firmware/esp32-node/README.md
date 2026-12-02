@@ -251,8 +251,20 @@ as an MQTT `cmd`, and is never re-broadcast. Library: the built-in Arduino `BLE`
   The libraries are in the user sketchbook (`Documents/Arduino/libraries` under OneDrive, see `arduino-cli lib list`).
   Free heap at run time is measured on the bench (`[ble] ready ... heap= min=` line).
 - Flash size of node B read with `esptool flash-id` on 2026-12-01: **4 MB** (ESP32-D0WD-V3 rev v3.1, manufacturer 0x68, device 0x4016), so `huge_app` fits.
-- Serial: `[ble] ready ...` at start, `[ble] tx ...`, `[ble] rx alert ... (BLE, no broker)`; the `[st]` line adds
-  `ble= tx= rx= dup= bad= self= unk= qdrop=`; telemetry gains `ble_rx` and `ble_tx` (contract v0.5).
+- Serial: `[ble] controller BLE-only ...` and `[ble] ready ...` at start, `[ble] tx ...`, `[ble] rx alert ... (BLE, no broker)`;
+  the `[st]` line adds `ble= tx= rx= dup= bad= self= unk= qdrop= heap= hmin=`; telemetry gains `ble_rx` and `ble_tx` (contract v0.5).
+- **Heap fix (bench 2026-12-02):** `BLEDevice::init()` starts the controller through `btStart()`, which in core 3.3.8 uses BTDM mode
+  (`cores/esp32/esp32-hal-bt.c:32-33`) and keeps the classic-BT controller memory. With Wi-Fi + MQTT + LCD that left 24.8 KB free
+  after BLE init and the first run aborted after 24 s in `BLEScan::handleGAPEvent` (`operator new` -> `bad_alloc`,
+  `BLEScan.cpp:380`, decoded with `xtensa-esp32-elf-addr2line`). `node_ble.cpp` now calls
+  `esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT)` and `btStartMode(BT_MODE_BLE)` before `BLEDevice::init()`:
+  45.6 KB free after BLE init; with Wi-Fi + MQTT + scan the heap stays at ~32.7 KB, minimum 28.8 KB, flat over 15 min, telemetry
+  5 msg/s with `pubfail=0`.
+- **Advertising data** (contract v0.3): the 20-byte manufacturer element, then the Complete Local Name `V2V-B` (27 of 31 bytes).
+  Seen in nRF Connect (iPhone) on 2026-12-02: name `V2V-B`, *Connectable: No*, manufacturer data `<FFFF> 02 01 00 01 02 00 ...`
+  after each BOOT press, events ~66-70 ms apart.
+- BOOT (`manual`) is a one-shot event: it sends an alert burst and no clear (the receiver lets it expire after 3 s).
+- LCD line 2 shows `BLE HBRAKE CRIT` (or `MQT ...` for a dashboard command) while a remote alert is active (`lcd_text`, shared with node A).
 
 ## Build
 

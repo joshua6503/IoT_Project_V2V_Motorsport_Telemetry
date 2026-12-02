@@ -12,6 +12,11 @@
  *
  * Line 2 layout: "T" + 3 + " B" + 3 + " " + 6 = 16. "T100 B100 " already takes 10 columns, so the alert
  * names are at most 6 characters: OK, MANUAL, HBRAKE, OBSTCL, OVTEMP.
+ *
+ * While a remote alert is shown (remote_src != LCD_SRC_NONE), line 2 instead says where it came from:
+ *   line 2: "BLE HBRAKE CRIT "   source (3) + " " + alert (6) + " " + severity (4), padded to 16
+ * Source: BLE (V2V advertising, no broker) or MQT (MQTT cmd). Severity: INFO, WARN, CRIT.
+ * A zero-initialised lcd_dash_t has remote_src = LCD_SRC_NONE and gives the plain line 2.
  */
 #ifndef LCD_TEXT_H
 #define LCD_TEXT_H
@@ -30,6 +35,14 @@ extern "C" {
 #define LCD_TEXT_ROWS 2u
 #define LCD_TEXT_BUF  (LCD_TEXT_COLS + 1u) /**< one line plus the terminator */
 
+/** Where the remote alert shown on line 2 came from. 0 = none (plain line 2). */
+typedef enum
+{
+    LCD_SRC_NONE = 0,
+    LCD_SRC_BLE  = 1, /**< V2V over BLE advertising (no broker) */
+    LCD_SRC_MQTT = 2  /**< MQTT cmd (dashboard) */
+} lcd_src_t;
+
 /** What the LCD shows. */
 typedef struct
 {
@@ -40,12 +53,18 @@ typedef struct
     bool brake_valid;
     float brake_pct;
     v2v_alert_type_t alert_type;
+    lcd_src_t remote_src;         /**< LCD_SRC_NONE unless a remote alert is active and shown */
+    v2v_alert_type_t remote_type; /**< used only when remote_src != LCD_SRC_NONE */
+    v2v_severity_t remote_sev;    /**< used only when remote_src != LCD_SRC_NONE */
 } lcd_dash_t;
 
 /** Line 1: "VEL " + speed (4 columns, right-aligned) + " km/h", padded to 16. */
 void lcd_text_line1(char out[LCD_TEXT_BUF], const lcd_dash_t *d);
 
-/** Line 2: "T" + tps (3, left) + " B" + brake (3, left) + " " + alert (6, left) = 16. */
+/**
+ * Line 2: "T" + tps (3, left) + " B" + brake (3, left) + " " + alert (6, left) = 16;
+ * with remote_src set: source (3) + " " + remote alert (6) + " " + severity (4), padded to 16.
+ */
 void lcd_text_line2(char out[LCD_TEXT_BUF], const lcd_dash_t *d);
 
 /** Alert name of at most 6 characters ("OK" for none or an unknown type). */

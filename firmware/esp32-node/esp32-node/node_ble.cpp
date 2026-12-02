@@ -9,6 +9,7 @@
 #include <BLEAdvertising.h>
 #include <BLEDevice.h>
 #include <BLEScan.h>
+#include <esp_bt.h>
 #include <esp_random.h>
 
 #include "src/v2v_adv.h"
@@ -33,6 +34,16 @@
 #ifndef BLE_BURST_MS
 #define BLE_BURST_MS V2V_BLE_BURST_MS
 #endif
+/* Local name in the advertising data (interfaces/README.md mapping; people only, never matched on receive). */
+#ifndef BLE_LOCAL_NAME
+#if NODE_ID_NUM == 0x0002u
+#define BLE_LOCAL_NAME V2V_BLE_NAME_ESP32_B
+#else
+#define BLE_LOCAL_NAME V2V_BLE_NAME_RW612_A
+#endif
+#endif
+static_assert(sizeof(BLE_LOCAL_NAME) - 1u <= V2V_BLE_NAME_MAX_LEN, "BLE local name over the 31-byte budget");
+
 #ifndef BLE_TASK_STACK
 #define BLE_TASK_STACK 4096u
 #endif
@@ -98,11 +109,17 @@ static V2vScanCb s_scan_cb;
 /* ------------------------------------------------------------------------- */
 static void send_burst(BLEAdvertising *adv, const v2v_packet_t *pkt)
 {
-    uint8_t ad[V2V_BLE_AD_LEN];
-    if (v2v_adv_encode(pkt, ad, sizeof ad) != V2V_BLE_AD_LEN)
+    /* Manufacturer element first, then the Complete Local Name (ble-adv.md v0.3): 20 + 2 + 5 = 27 of 31 bytes.
+     * The name is only for people with a phone scanner; receivers match on the manufacturer data. */
+    static const char name[] = BLE_LOCAL_NAME;
+    uint8_t ad[V2V_BLE_AD_LEN + 2u + sizeof(name) - 1u];
+    if (v2v_adv_encode(pkt, ad, V2V_BLE_AD_LEN) != V2V_BLE_AD_LEN)
     {
         return;
     }
+    ad[V2V_BLE_AD_LEN]      = (uint8_t)(sizeof(name) - 1u + 1u);
+    ad[V2V_BLE_AD_LEN + 1u] = (uint8_t)V2V_BLE_AD_TYPE_NAME;
+    memcpy(&ad[V2V_BLE_AD_LEN + 2u], name, sizeof(name) - 1u);
     BLEAdvertisementData data;
     data.addData((char *)ad, sizeof ad);
     /* In core 3.3.8 setAdvertisementData() configures the raw data and the GAP handler starts advertising when
@@ -115,6 +132,16 @@ static void send_burst(BLEAdvertising *adv, const v2v_packet_t *pkt)
 static void ble_task(void *arg)
 {
     (void)arg;
+    /* BLE-only controller. BLEDevice::init() calls btStart(), which in core 3.3.8 starts the controller in BTDM
+     * mode (esp32-hal-bt.c:32-33, sdkconfig BTDM) and keeps the classic-BT controller memory. With Wi-Fi + MQTT +
+     * LCD that left ~24 KB of heap and a bench run aborted in BLEScan::handleGAPEvent (operator new, bad_alloc,
+     * BLEScan.cpp:380, 2026-12-02). Releasing classic BT before the controller init returns that memory to the
+     * heap; btStartMode(BT_MODE_BLE) then starts BLE only and BLEDevice::init() finds the controller enabled. */
+    uint32_t heap_before = ESP.getFreeHeap();
+    esp_err_t rel        = esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+    bool started         = btStartMode(BT_MODE_BLE);
+    Serial.printf("[ble] controller BLE-only: release=%d start=%d heap %lu -> %lu\n", (int)rel, (int)started,
+                  (unsigned long)heap_before, (unsigned long)ESP.getFreeHeap());
     BLEDevice::init(""); /* no name: it would not fit next to the 20-byte element and is not needed */
     BLEAdvertising *adv = BLEDevice::getAdvertising();
     adv->setScanResponse(false);

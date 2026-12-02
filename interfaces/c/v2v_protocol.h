@@ -74,6 +74,14 @@ typedef enum
 #define V2V_BLE_AD_TYPE_MFR      0xFFu /**< AD type "Manufacturer Specific Data". */
 #define V2V_BLE_MFR_LEN          18u   /**< company ID (2) + v2v_packet_t (16). */
 #define V2V_BLE_AD_LEN           20u   /**< whole AD element: length byte + type + MFR_LEN. */
+/** Second AD element: Complete Local Name, for identifying the node in a phone scanner only. Receivers match on
+ *  the Manufacturer Specific Data element, never on the name. */
+#define V2V_BLE_AD_TYPE_NAME     0x09u /**< AD type "Complete Local Name". */
+#define V2V_BLE_NAME_RW612_A     "V2V-A" /**< node_id 0x0001 */
+#define V2V_BLE_NAME_ESP32_B     "V2V-B" /**< node_id 0x0002 */
+#define V2V_BLE_NAME_MAX_LEN     6u    /**< 31 - Flags (3) - MFR element (20) - name header (2): fits even with Flags */
+/** Legacy advertising data limit (bytes). */
+#define V2V_BLE_LEGACY_ADV_MAX   31u
 /** Burst on an alert start / end (target, to validate). */
 #define V2V_BLE_BURST_MS         1000u
 #define V2V_BLE_ADV_INTERVAL_MIN_MS 30u /**< target, to validate */

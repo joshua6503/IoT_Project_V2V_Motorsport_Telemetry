@@ -418,6 +418,58 @@ static void test_status_names(void)
     TEST_ASSERT_EQUAL_STRING("ERR_?", v2v_adv_status_name((v2v_adv_status_t)99));
 }
 
+/* v0.3: the advertising data also carries a Complete Local Name ("V2V-A" / "V2V-B"); the receiver must find the
+ * packet with the name after or before it, and the name must never decide anything. */
+static size_t name_el(uint8_t *out, const char *name)
+{
+    size_t len = strlen(name);
+    out[0]     = (uint8_t)(len + 1u);
+    out[1]     = (uint8_t)V2V_BLE_AD_TYPE_NAME;
+    memcpy(&out[2], name, len);
+    return len + 2u;
+}
+
+static void test_find_with_local_name(void)
+{
+    uint8_t v[V2V_BLE_AD_LEN];
+    (void)valid_ad(v, sizeof v);
+    uint8_t ad[V2V_BLE_LEGACY_ADV_MAX];
+    v2v_packet_t out;
+
+    /* mfr first, then the name: the order the nodes send */
+    size_t n = 0u;
+    memcpy(ad, v, sizeof v);
+    n += sizeof v;
+    n += name_el(&ad[n], V2V_BLE_NAME_ESP32_B);
+    TEST_ASSERT_EQUAL_size_t(27u, n);
+    TEST_ASSERT_EQUAL_INT(V2V_ADV_OK, v2v_adv_find(ad, n, &out));
+    TEST_ASSERT_EQUAL_UINT16(1u, out.node_id); /* from the packet, not from the name */
+    TEST_ASSERT_EQUAL_UINT16(17u, out.seq);
+
+    /* name first (another stack may reorder), plus Flags: worst case 30 of 31 */
+    n = 0u;
+    ad[n++] = 0x02; ad[n++] = 0x01; ad[n++] = 0x04; /* flags: BR/EDR not supported */
+    n += name_el(&ad[n], V2V_BLE_NAME_RW612_A);
+    memcpy(&ad[n], v, sizeof v);
+    n += sizeof v;
+    TEST_ASSERT_EQUAL_size_t(30u, n);
+    TEST_ASSERT_TRUE(n <= V2V_BLE_LEGACY_ADV_MAX);
+    TEST_ASSERT_EQUAL_INT(V2V_ADV_OK, v2v_adv_find(ad, n, &out));
+    TEST_ASSERT_EQUAL_UINT16(17u, out.seq);
+
+    /* a name alone (any device called "V2V-A") is not a packet */
+    n = name_el(ad, V2V_BLE_NAME_RW612_A);
+    TEST_ASSERT_EQUAL_INT(V2V_ADV_ERR_NO_MFR, v2v_adv_find(ad, n, &out));
+}
+
+static void test_name_budget(void)
+{
+    TEST_ASSERT_TRUE(strlen(V2V_BLE_NAME_RW612_A) <= V2V_BLE_NAME_MAX_LEN);
+    TEST_ASSERT_TRUE(strlen(V2V_BLE_NAME_ESP32_B) <= V2V_BLE_NAME_MAX_LEN);
+    /* Flags (3) + MFR element + name header (2) + longest name fits the legacy payload */
+    TEST_ASSERT_EQUAL_UINT(V2V_BLE_LEGACY_ADV_MAX, 3u + V2V_BLE_AD_LEN + 2u + V2V_BLE_NAME_MAX_LEN);
+}
+
 static void test_constants_consistent(void)
 {
     TEST_ASSERT_EQUAL_UINT(18u, V2V_BLE_MFR_LEN);
@@ -458,5 +510,7 @@ int main(void)
     RUN_TEST(test_dedupe_reboot_collision_and_random_start);
     RUN_TEST(test_status_names);
     RUN_TEST(test_constants_consistent);
+    RUN_TEST(test_find_with_local_name);
+    RUN_TEST(test_name_budget);
     return UNITY_END();
 }

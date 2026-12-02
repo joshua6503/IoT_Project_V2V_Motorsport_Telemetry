@@ -22,11 +22,14 @@ it is implemented. See [ADR-0004](../docs/adr/0004-monorepo-contracts-first.md).
 MQTT uses a human-readable `node_id` string; the BLE packet uses a numeric `uint16`.
 The mapping is static configuration:
 
-| MQTT `node_id` | BLE `node_id` | Device |
-|---|---|---|
-| `rw612-a` | `0x0001` | FRDM-RW612 (main node) |
-| `esp32-b` | `0x0002` | ESP32 (secondary node) |
-| `sim-XX` | `0x0100 + XX` | `tools/node-simulator` (MQTT only) |
+| MQTT `node_id` | BLE `node_id` | BLE local name | Device |
+|---|---|---|---|
+| `rw612-a` | `0x0001` | `V2V-A` | FRDM-RW612 (main node) |
+| `esp32-b` | `0x0002` | `V2V-B` | ESP32 (secondary node) |
+| `sim-XX` | `0x0100 + XX` | — | `tools/node-simulator` (MQTT only) |
+
+The BLE local name is for people (phone scanners) only; receivers identify a node by the `node_id` inside the
+Manufacturer Specific Data ([`ble-adv.md`](ble-adv.md)).
 
 ## Enum mapping (JSON ↔ C)
 

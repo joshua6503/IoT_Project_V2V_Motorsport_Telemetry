@@ -199,6 +199,62 @@ static void test_next_run_identical_and_full(void)
     TEST_ASSERT_FALSE(lcd_text_next_run("ABCD", "WXYZ", 4u, 4u, &st, &len));
 }
 
+/* ------------------------------------------------------------------------- */
+/* line 2: remote alert source (BLE / MQTT)                                  */
+/* ------------------------------------------------------------------------- */
+
+static void test_line2_remote_zero_init_is_plain(void)
+{
+    char a[LCD_TEXT_BUF];
+    char b[LCD_TEXT_BUF];
+    lcd_dash_t d  = dash();
+    d.tps_valid   = true;
+    d.tps_pct     = 45.0f;
+    d.brake_valid = true;
+    d.brake_pct   = 12.0f;
+    lcd_text_line2(a, &d);
+    TEST_ASSERT_EQUAL_STRING("T45  B12  OK    ", a);
+    d.remote_type = V2V_ALERT_HARD_BRAKE; /* ignored while remote_src is NONE */
+    d.remote_sev  = V2V_SEVERITY_CRITICAL;
+    lcd_text_line2(b, &d);
+    TEST_ASSERT_EQUAL_STRING(a, b);
+}
+
+static void test_line2_remote_sources(void)
+{
+    char s[LCD_TEXT_BUF];
+    lcd_dash_t d  = dash();
+    d.alert_type  = V2V_ALERT_OBSTACLE; /* local alert is hidden while the remote one is shown */
+    d.remote_src  = LCD_SRC_BLE;
+    d.remote_type = V2V_ALERT_HARD_BRAKE;
+    d.remote_sev  = V2V_SEVERITY_CRITICAL;
+    lcd_text_line2(s, &d);
+    TEST_ASSERT_EQUAL_STRING("BLE HBRAKE CRIT ", s);
+
+    d.remote_src  = LCD_SRC_MQTT;
+    d.remote_type = V2V_ALERT_MANUAL;
+    d.remote_sev  = V2V_SEVERITY_WARNING;
+    lcd_text_line2(s, &d);
+    TEST_ASSERT_EQUAL_STRING("MQT MANUAL WARN ", s);
+
+    d.remote_src  = LCD_SRC_BLE;
+    d.remote_type = V2V_ALERT_OVERTEMP;
+    d.remote_sev  = V2V_SEVERITY_INFO;
+    lcd_text_line2(s, &d);
+    TEST_ASSERT_EQUAL_STRING("BLE OVTEMP INFO ", s);
+
+    d.remote_type = (v2v_alert_type_t)99; /* unknown type: "OK", still 16 columns */
+    d.remote_sev  = (v2v_severity_t)7;
+    lcd_text_line2(s, &d);
+    TEST_ASSERT_EQUAL_STRING("BLE OK     INFO ", s);
+    assert_line_ok(s);
+
+    d.remote_src = (lcd_src_t)9; /* unknown source: plain line */
+    d.alert_type = V2V_ALERT_NONE;
+    lcd_text_line2(s, &d);
+    TEST_ASSERT_EQUAL_STRING("T--  B--  OK    ", s);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -211,5 +267,7 @@ int main(void)
     RUN_TEST(test_fields_at_fixed_columns);
     RUN_TEST(test_next_run);
     RUN_TEST(test_next_run_identical_and_full);
+    RUN_TEST(test_line2_remote_zero_init_is_plain);
+    RUN_TEST(test_line2_remote_sources);
     return UNITY_END();
 }
