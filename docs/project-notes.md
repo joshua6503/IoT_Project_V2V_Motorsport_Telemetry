@@ -2,6 +2,23 @@
 
 Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
+## 2026-12-02
+
+- Node A bench (Joshua + session): Pmod J7-3 (GPIO_46, brake input, `kADC_CH4`) found shorted to GND on the board
+  (continuity measured unpowered, wire removed); the brake read the ADC floor with or without the TPS read. Likely
+  over-voltage during a wire swap (suspected, not proven). Fallback decided by Joshua: brake on A0 (J4-2, GPIO_42,
+  CH0), TPS on A1 (J4-4, GPIO_43, CH1, inferred then confirmed by the boot scan). **OPEN-014 closed**: GPIO_42 = CH0
+  and GPIO_43 = CH1 on the bench. Calibration: brake 3200..31500 (rest 3151-3194, full press up to 32767), TPS
+  5350..26900 (brake 2850..28000). HARD_BRAKE fires on every full press; speed drops to 0.
+- ADC self-calibration bug found on the same bench: some boots left `GAIN_CAL` (16-bit signed, RM00278 p.537) at the
+  good value (about -32) plus n x 4096, and every channel read 12-60 % high; it also explains older unexplained
+  brake rest jumps. Fix in `board_io.c adc_init()`: one calibration per GAU init, accepted only if |GAIN_CAL| <= 1024,
+  up to 3 GAU inits, else no correction. 12/12 resets then read the same (ch0 2803-2836, ch1 26935-26971). Two pot
+  ends were swept on a bad-gain boot and converted by the measured ratio 0.888. Root cause in silicon: unknown.
+- Still open on node A: LCD backpack not on the bus after the rewiring (i2c_scan found only 0x48); LCD stops after
+  ~16 s on the earlier boot (no I2C controller recovery after a timeout: RW612 does not define
+  `FSL_FEATURE_I2C_TIMEOUT_RECOVERY`); one sensor topic publish fails per 2 Hz batch (`sen_err`).
+
 ## 2026-12-01
 
 - Node B TPS pot changed (Joshua): 10 kΩ instead of 100 kΩ, same divider (3.3 V → 5.6 kΩ → pot → 2.7 kΩ → GND, GPIO34).

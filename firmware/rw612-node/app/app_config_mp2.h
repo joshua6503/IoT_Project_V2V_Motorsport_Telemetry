@@ -63,7 +63,7 @@
 #define APP_ADC_DIAG_EVERY 4u
 
 /* ------------------------------------------------------------------------- */
-/* TPS pot (A0, GPIO_42; ADC channel: ASSUMPTION CH0, OPEN-014)               */
+/* TPS pot (A1 = J4-4, GPIO_43; ADC channel: ASSUMPTION CH1, board_pins.h)  */
 /* ------------------------------------------------------------------------- */
 /** 1 = read the TPS pot every pot slot (brake and TPS channels alternate; the first conversion after each
  *  channel change is discarded, board_io.c). 0 = brake channel only, the behaviour before this change:

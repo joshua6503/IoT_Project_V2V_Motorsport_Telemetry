@@ -10,6 +10,7 @@
 
 #include <stdarg.h>
 #include <stddef.h>
+#include <stdlib.h>
 
 #include "fsl_adc.h"
 #include "fsl_clock.h"
@@ -178,7 +179,8 @@ static void pins_mux_init(void)
      * IO_MUX_SetPinMux()/IO_MUX_SetPinConfig() call to work as analog inputs?
      * driver_examples/adc/software_trigger/pin_mux.c muxes only the UART, and
      * fsl_io_mux.h defines no analog/ADC function for GPIO_46 (only IO_MUX_GPIO46,
-     * a digital GPIO, and IO_MUX_GAU_TRIGGER0/1). Left untouched: GPIO_46 is not muxed. */
+     * a digital GPIO, and IO_MUX_GAU_TRIGGER0/1). Left untouched: the ADC pins are not muxed (A0 =
+     * GPIO_42 read the pot this way on the bench, 2026-12-02). */
     /* TODO(tutor): does the DHT11 data line need IO_MUX_SetPinConfig(pin,
      * IO_MUX_PinConfigPullUp...) or is the module's on-board pull-up enough? */
 }
@@ -192,8 +194,18 @@ static void pins_mux_init(void)
 /* ------------------------------------------------------------------------- */
 
 static bool s_adc_ok;
+static bool s_adc_cal_self;    /* self-calibration accepted (false = no correction) */
+static uint8_t s_adc_cal_runs;  /* calibration runs done in total (all GAU inits) */
+static uint8_t s_adc_cal_inits; /* GAU inits done */
+static uint16_t s_adc_cal_off;
+static uint16_t s_adc_cal_gain;
+static int16_t s_adc_cal_hist[BOARD_ADC_CAL_HIST]; /* GAIN_CAL of every run, for the boot log */
 
-static void adc_init(void)
+#define BOARD_ADC_CAL_INITS_MAX 3u
+#define BOARD_ADC_GAIN_CAL_MAX  1024 /* |GAIN_CAL| accepted; bench-chosen, see adc_init() */
+
+/* Clock, reset and power of the GAU, then ADC_Init: adc_software_trigger hardware_init.c + main (:70-82). */
+static void adc_hw_init(void)
 {
     CLOCK_AttachClk(kT3PLL_MCI_256M_to_GAU_CLK);
     CLOCK_SetClkDiv(kCLOCK_DivGauClk, 4U);
@@ -216,9 +228,66 @@ static void adc_init(void)
     cfg.enableInputBufferChop = false;
     cfg.enableADC             = true;
     ADC_Init(BOARD_ADC_BASE, &cfg);
+}
 
-    s_adc_ok = (ADC_DoAutoCalibration(BOARD_ADC_BASE, kADC_CalibrationVrefInternal) == kStatus_Success);
+/* Bench 2026-12-02, same inputs, many resets: GAIN_CAL (16-bit signed self gain calibration, RM00278 Rev. 9.0
+ * 22.1.19 p.537) was -29..-35 on good boots, but some boots returned the good value plus a multiple of 4096 (4062,
+ * 8156, 12250, 20444, 28632, -28710, ...). Every channel then read high by about GAIN_CAL / 32768 (4062: ch0 3179
+ * vs 2818, +12.8 %; 12250: 3871, +37 %). Calibrating again within the same init made it worse (good first run,
+ * then bad ones), so: one self-calibration per GAU init, as the SDK example does (adc_software_trigger.c:84); a
+ * GAIN_CAL outside +/-BOARD_ADC_GAIN_CAL_MAX redoes the whole GAU init (bandgap off/on, peripheral reset). If all
+ * inits fail, no correction is applied (user calibration 0/0, fsl_adc.h ADC_DoUserCalibration): the good values
+ * (offset about -40 counts, gain about -32/32768 = 0.1 %) show the uncorrected error is small. Root cause unknown. */
+static void adc_init(void)
+{
+    s_adc_ok = false;
+    bool cal_ok = false;
+    for (uint32_t i = 1u; (i <= BOARD_ADC_CAL_INITS_MAX) && !cal_ok; i++)
+    {
+        if (i > 1u)
+        {
+            POWER_PowerOffGau();
+        }
+        adc_hw_init();
+        s_adc_cal_inits = (uint8_t)i;
+        if (ADC_DoAutoCalibration(BOARD_ADC_BASE, kADC_CalibrationVrefInternal) != kStatus_Success)
+        {
+            continue;
+        }
+        uint16_t off;
+        uint16_t gain;
+        ADC_GetAutoCalibrationData(BOARD_ADC_BASE, &off, &gain);
+        if (s_adc_cal_runs < BOARD_ADC_CAL_HIST)
+        {
+            s_adc_cal_hist[s_adc_cal_runs] = (int16_t)gain;
+        }
+        s_adc_cal_runs++;
+        s_adc_cal_off  = off;
+        s_adc_cal_gain = gain;
+        cal_ok         = (abs((int)(int16_t)gain) <= BOARD_ADC_GAIN_CAL_MAX);
+    }
+    if (!cal_ok)
+    {
+        ADC_DoUserCalibration(BOARD_ADC_BASE, 0u, 0u);
+        s_adc_cal_off  = 0u;
+        s_adc_cal_gain = 0u;
+    }
+    s_adc_cal_self = cal_ok;
+    s_adc_ok       = true;
     ADC_ClearStatusFlags(BOARD_ADC_BASE, kADC_DataReadyRawFlag | kADC_DataReadyInterruptFlag);
+}
+
+void board_adc_cal_diag(board_adc_cal_t *out)
+{
+    out->ok    = s_adc_cal_self;
+    out->off   = (int16_t)s_adc_cal_off;
+    out->gain  = (int16_t)s_adc_cal_gain;
+    out->inits = s_adc_cal_inits;
+    out->runs  = s_adc_cal_runs;
+    for (unsigned i = 0u; i < BOARD_ADC_CAL_HIST; i++)
+    {
+        out->hist[i] = (i < s_adc_cal_runs) ? s_adc_cal_hist[i] : 0;
+    }
 }
 
 #define BOARD_ADC_SOURCE_NONE 0xFFFFFFFFu /* no scan channel programmed yet */
@@ -272,10 +341,10 @@ static bool adc_convert(adc_channel_source_t source, int32_t *raw)
     uint8_t fifo   = 0u;
 
     /* The example programs the scan channel once; here it is reprogrammed only when the channel changes
-     * (brake CH4 and TPS CH0 alternate every pot slot since the TPS is read). ASSUMPTION, to check on the
-     * bench: the first conversion after a channel change may still reflect the previous input (the boot
-     * scan, which changes channel before every read, printed the same value on all 8 channels). That
-     * conversion is converted and discarded, so brake readings cannot depend on the TPS read. */
+     * (brake CH0 and TPS CH1 alternate every pot slot). The first conversion after a change is discarded
+     * (precaution, ASSUMPTION). Bench 2026-12-02: back-to-back reads with and without a switch matched within
+     * noise, and the earlier "same value on all channels" scan came from unconnected inputs reading the floor
+     * value, not from the switch. */
     if ((uint32_t)source != s_adc_source)
     {
         ADC_SetScanChannel(BOARD_ADC_BASE, kADC_ScanChannel0, source);

@@ -12,8 +12,7 @@
  *                  "GPIO52: Port 1 Pin 20"; component_examples/memfault/pin_mux.c GPIO_55 = PIO1_23].
  *   *_MUX          IO_MUX_* function from fsl_io_mux.h passed to IO_MUX_SetPinMux().
  *
- * Headers: Arduino D3..D9 [UM12160 p.19-20, Tables 14-15], Pmod J7-3 [SDK:
- * driver_examples/adc/software_trigger/example_board_readme.md].
+ * Headers: Arduino D3..D9 [UM12160 p.19-20, Tables 14-15], A0/A1 [UM12160 Rev. 2.0 p.21, Table 17].
  */
 #ifndef BOARD_PINS_H
 #define BOARD_PINS_H
@@ -78,16 +77,20 @@
 /* Potentiometers on the ADC (Vref 1.2 V, valid input > 0.2 V)               */
 /* ------------------------------------------------------------------------- */
 #define BOARD_ADC_BASE     GAU_GPADC0 /* [SDK: adc/software_trigger/app.h] */
-#define BOARD_ADC_CH_BRAKE kADC_CH4   /* GPIO_46, Pmod J7-3 [SDK: adc/software_trigger/app.h, example_board_readme.md] */
-/* TPS on Arduino A0 (GPIO_42, J4-2). ASSUMPTION (OPEN-014, pending the boot ADC scan on the bench):
- * GPADC channel 0. No document gives a GPIO -> GPADC table; inferred from:
- *  - GPIO_42 (J4-2) is ACOMP positive channel 0 [SDK: driver_examples/acomp/basic/example_board_readme.md:40,
- *    app.h EXAMPLE_ACOMP_POS_CHANNEL kACOMP_PosCh0];
- *  - GPIO_46 (J7-3) is kADC_CH4 [SDK: driver_examples/adc/software_trigger/app.h:16, example_board_readme.md:37],
- *    so GPIO_(42+n) = channel n fits both;
- *  - GPIO42-50 are the pins muxed with the GAU analog block [SDK: demo_apps/hello_world/board.c:439-441];
- *  - GPADC single-ended inputs gpadc_ch[0..7] vs vssa [RM00278 §22, p.525-526]. */
-#define BOARD_ADC_CH_TPS kADC_CH0
+/* GPIO -> GPADC channel. No document gives a GPIO -> GPADC table; known points:
+ *  - GPIO_42 (A0, J4-2) = kADC_CH0: bench boot scan 2026-12-02 (OPEN-014 closed): only ch0 followed the pot on
+ *    A0 (3436 at one end, 26955 at the other). Fits GPIO_42 = ACOMP positive channel 0
+ *    [SDK: driver_examples/acomp/basic/example_board_readme.md:40, app.h kACOMP_PosCh0].
+ *  - GPIO_46 (Pmod J7-3) = kADC_CH4 [SDK: driver_examples/adc/software_trigger/app.h:16, example_board_readme.md:37].
+ *    DO NOT USE on this board: shorted to GND on the board itself (measured 2026-12-02; suspected damage).
+ *  - GPIO_(42+n) = channel n fits both; GPIO42-50 are the pins muxed with the GAU analog block
+ *    [SDK: demo_apps/hello_world/board.c:439-441]; single-ended inputs gpadc_ch[0..7] vs vssa [RM00278 §22, p.525-526].
+ * Brake moved from J7-3 to A0 after the GPIO_46 short (Joshua, 2026-12-02). */
+#define BOARD_ADC_CH_BRAKE kADC_CH0 /* GPIO_42, Arduino A0 = J4-2 [UM12160 Rev. 2.0 p.21, Table 17] */
+/* TPS on Arduino A1 = J4-4, GPIO_43 [UM12160 Rev. 2.0 p.21, Table 17]. Channel: ASSUMPTION kADC_CH1 (GPIO_42+1,
+ * inferred from the rule above; confirm with the boot ADC scan). GPIO_43 is also the DAC output pin of the SDK
+ * DAC examples [SDK: driver_examples/dac/normal/example_board_readme.md:37]; the DAC is never enabled here. */
+#define BOARD_ADC_CH_TPS kADC_CH1
 
 /* ------------------------------------------------------------------------- */
 /* I2C master on FLEXCOMM2 — SDA GPIO_16 (J2-18), SCL GPIO_17 (J2-20).        */

@@ -64,8 +64,8 @@ These are the **MP1** steps (`hello_world` base, superloop, `app/main_mp1.c`); t
    GPIO, IO mux, clock, power, reset and the debug console are already in `hello_world`.
 6. *Build* and *Debug* with the on-board MCU-Link.
 7. Open the debug console (MCU-Link VCOM, 115200 8N1 as in `hello_world`). At boot it prints
-   three `adc_scan pass=<n> ch0=.. ch7=..` lines 500 ms apart (turn the TPS pot to find its
-   channel, OPEN-014), then one line every 200 ms:
+   three `adc_scan pass=<n> ch0=.. ch7=..` lines 500 ms apart (move a pot to see its channel; brake = ch0,
+   TPS = ch1 since 2026-12-02), then one line every 200 ms:
    `t=<ms> dist=<cm> temp=<C> brake=<%> brake_raw=<counts> tps=<%> alert=<...> sev=<...> fault=<0|1>`.
    Read `brake_raw` at both pot ends to set `APP_POT_BRAKE_RAW_MIN/MAX` in `app/app_config.h`.
 
@@ -258,21 +258,26 @@ Since DEC-013 the line also carries `heap_min` (true minimum-ever free heap, `xP
 `rem= sub= cmd_rx= cmd_ok= cmd_bad= cmd_dup= cmd_qd=` before `ip=` (see [Dashboard commands](#mp2-dashboard-commands-dec-013)).
 With `APP_ADC_DIAG 1` (default 0) it adds `adc_vref= adc_vbat= adc_vss=`, raw conversions of the ADC's own internal sources.
 `APP_DIAG_NO_SENSE 1` (default 0) does not create the sense task, to measure the Wi-Fi link without the sensor load.
-Since the LCD work (2026-12-01) the line also carries `tps_raw=` after `tps=` (TPS calibration, OPEN-014), then
+Since the LCD work (2026-12-01) the line also carries `tps_raw=` after `tps=` (TPS calibration), then
 `spd=` (km/h) and `odo=` (m) from the speed model (D1), and
 `lcd=0x.. lcd_fr= lcd_err=` after `cmd_qd=` (LCD address, refreshes that rewrote characters, I2C errors).
 
-### TPS on A0 and 16x2 LCD (F5)
+### TPS on A1 and 16x2 LCD (F5)
 
 - **Speed (D1/D2)**: `firmware/common/speed_model` stepped once per 50 ms pot slot (dt = `APP_SENSOR_PERIOD_MS`) from
   the TPS and the filtered brake; an invalid input counts as 0 %. Published in `telemetry` (`speed_kmh`, `odo_m`) and on
   `sensor/tps_pct` and `sensor/speed_kmh` at 2 Hz with the other sensor topics (`interfaces/mqtt-topics.md` v0.4).
-- **TPS pot** (A0 = J4-2, GPIO_42): read every 50 ms pot slot with `APP_TPS_ENABLE 1` (`app/app_config_mp2.h`).
-  ADC channel `kADC_CH0` is an **ASSUMPTION** (OPEN-014, sources in `board/board_pins.h`) until the bench confirms it.
-  Brake (CH4) and TPS (CH0) now alternate, so `adc_convert()` discards the first conversion after a channel change
-  (ASSUMPTION: the boot scan, which switches channel on every read, printed the same value on all 8 channels on
-  2026-12-01). If the brake reading changes when the TPS pot moves, set `APP_TPS_ENABLE 0` (brake only, as before).
-  Calibrate `APP_POT_TPS_RAW_MIN/MAX` (`app/app_config.h`) from `tps_raw` at both pot ends, as for the brake.
+- **Analog inputs since 2026-12-02**: Pmod J7-3 (GPIO_46, CH4) is shorted to GND on this board (measured unpowered,
+  suspected damage): do not use it. Brake moved to **A0** (J4-2, GPIO_42, `kADC_CH0`), TPS on **A1** (J4-4, GPIO_43,
+  `kADC_CH1`) [UM12160 Rev. 2.0 p.21, Table 17]. Both channels confirmed by the boot scan (OPEN-014 closed): each moves
+  only with its own pot, no crosstalk in a 60 s sweep. Calibration in `app/app_config.h`: brake 2850..28000, TPS 5350..26900.
+- **ADC self-calibration fix (2026-12-02)**: some boots returned `GAIN_CAL` = good value + n x 4096 and every channel
+  read 12-60 % high. `adc_init()` now accepts one self-calibration per GAU init only if |GAIN_CAL| <= 1024, re-inits
+  the GAU up to 3 times, else applies no correction. Boot line: `adc_cal ok offset= gain= inits= runs= gains=[..]`.
+  12 of 12 resets on the bench gave the same readings (two needed a second init).
+- **TPS pot**: read every 50 ms pot slot with `APP_TPS_ENABLE 1` (`app/app_config_mp2.h`). `adc_convert()` discards
+  the first conversion after a channel change (precaution; reads with and without a switch matched on the bench).
+  `APP_TPS_ENABLE 0` = brake only.
 - **LCD**: 16x2 HD44780-type (Radox 870-408) with a PCF8574T backpack on FC2 I2C (J2-18 SDA, J2-20 SCL, 100 kHz,
   controller timeout 35 ms). Task `lcd`, priority 0 (`tskIDLE_PRIORITY`: runs only when every other task is blocked),
   refresh every `APP_LCD_PERIOD_MS` 250 ms, rewriting only the characters that changed. At start it logs
@@ -453,7 +458,7 @@ Ruled out (evidence in the session report):
 Observed once and unexplained: raw exactly 32767 (ADC full scale) for about 10 s with the pot being handled at 10.7 min of uptime; a
 rest reading of 2243 on the previous image versus 2990 afterwards. Both point to the analog input (pot contact or wiring, or the hand on
 the pot) rather than to the firmware; with no multimeter at hand the divider voltage (expected 1.00 V at J7-3 with the pot at maximum,
-3.3 V at its top) was not measured. If the symptom comes back: set `APP_ADC_DIAG 1` in `app/app_config_mp2.h` and compare `brake_raw` with
+3.3 V at its top) was not measured. (This note is from the J7-3 wiring; J7-3 is now unusable, see "Analog inputs since 2026-12-02".) If the symptom comes back: set `APP_ADC_DIAG 1` in `app/app_config_mp2.h` and compare `brake_raw` with
 `adc_vref`, `adc_vbat`, `adc_vss` (an ADC scale change moves all of them; an input-voltage problem moves only `brake_raw`), then measure J7-3.
 (`kADC_TEMPP` is compiled out for the RW612, `fsl_adc.h:322-324`.)
 

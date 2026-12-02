@@ -74,6 +74,19 @@ bool board_adc_read_raw(board_adc_t ch, int32_t *raw);
  */
 bool board_adc_read_channel_raw(uint8_t channel, int32_t *raw);
 
+/** ADC self-calibration result kept at init (board_io.c adc_init). */
+#define BOARD_ADC_CAL_HIST 12u
+typedef struct
+{
+    bool ok;        /**< self-calibration accepted; false = no correction applied (user calibration 0/0) */
+    int16_t off;    /**< OFFSET_CAL kept (16-bit signed) */
+    int16_t gain;   /**< GAIN_CAL kept (16-bit signed) */
+    uint8_t inits;  /**< GAU inits done */
+    uint8_t runs;   /**< calibration runs done in total */
+    int16_t hist[BOARD_ADC_CAL_HIST]; /**< GAIN_CAL of each run */
+} board_adc_cal_t;
+void board_adc_cal_diag(board_adc_cal_t *out);
+
 /**
  * @brief Diagnostic (brake-range investigation): raw conversions of the ADC's own internal sources with the
  *        same configuration as the pots, in this order: vref_12, vbat_s, vssa (kADC_VREF, kADC_VBATS, kADC_VSSA,

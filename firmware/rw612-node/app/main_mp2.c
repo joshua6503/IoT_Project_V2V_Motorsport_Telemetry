@@ -207,7 +207,7 @@ static const char *fmt1(char *buf, size_t n, float x)
 }
 
 #if APP_ADC_SCAN_AT_BOOT
-/* OPEN-014: turn the TPS pot during the scan and see which channel moves. */
+/* OPEN-014 (closed 2026-12-02): move a pot during the scan and see which channel moves. */
 static void adc_scan_at_boot(void)
 {
     for (uint32_t pass = 0u; pass < APP_ADC_SCAN_PASSES; pass++)
@@ -232,6 +232,17 @@ static void adc_scan_at_boot(void)
             board_delay_us(APP_ADC_SCAN_PERIOD_MS * 1000u);
         }
     }
+    /* ADC self-calibration (board_io.c adc_init, 2026-12-02): kept values, GAU inits, and GAIN_CAL of every run. */
+    board_adc_cal_t c;
+    board_adc_cal_diag(&c);
+    char h[96];
+    int hl = 0;
+    for (unsigned i = 0u; (i < c.runs) && (i < BOARD_ADC_CAL_HIST) && (hl >= 0) && ((size_t)hl < sizeof h); i++)
+    {
+        hl += snprintf(&h[hl], sizeof h - (size_t)hl, "%s%d", (i == 0u) ? "" : ",", (int)c.hist[i]);
+    }
+    board_log("adc_cal %s offset=%d gain=%d inits=%u runs=%u gains=[%s]", c.ok ? "ok" : "rejected, no correction", (int)c.off,
+              (int)c.gain, (unsigned)c.inits, (unsigned)c.runs, (hl > 0) ? h : "");
 }
 #endif
 

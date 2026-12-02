@@ -25,7 +25,7 @@
 #define APP_TIMEBASE_BLINKS   10u
 
 /* ------------------------------------------------------------------------- */
-/* Boot ADC scan (OPEN-014): print CH0..CH7 raw, 3 passes, 500 ms apart      */
+/* Boot ADC scan: print CH0..CH7 raw, 3 passes, 500 ms apart (OPEN-014 tool) */
 /* ------------------------------------------------------------------------- */
 #define APP_ADC_SCAN_AT_BOOT    1
 #define APP_ADC_SCAN_PASSES     3u
@@ -63,9 +63,14 @@
 /* ------------------------------------------------------------------------- */
 /* Potentiometer calibration (raw ADC counts at 0 % and 100 %)               */
 /* ------------------------------------------------------------------------- */
-#define APP_POT_BRAKE_RAW_MIN 2850  /* bench-calibrated 2026-11-10, DEC-B wiring (DEC-011) */
-#define APP_POT_BRAKE_RAW_MAX 25320 /* bench-tuned by hand (was 29320; full travel read below 100 %), DEC-B wiring (DEC-011) */
-#define APP_POT_TPS_RAW_MIN   0     /* ASSUMPTION (bench default, calibrate on the bench; see TODO(tutor) ADC format in board_io.c) */
-#define APP_POT_TPS_RAW_MAX   32767 /* ASSUMPTION (bench default, calibrate on the bench; see TODO(tutor) ADC format in board_io.c) */
+/* Bench 2026-12-02, brake on A0/CH0, TPS on A1/CH1, after the ADC calibration fix (board_io.c adc_init). Measured
+ * on the fixed scale: brake rest 2803-2843, TPS clockwise end 26935-26971 (12 boots). The other two ends were
+ * swept on a boot with a bad self gain calibration (+12.6 %) and are converted with the ratio measured on the same
+ * inputs (26953 / 30350 = 0.888): TPS counter-clockwise 5957-5987 -> 5290-5317; brake full press 31715-32767
+ * (saturated) -> 28160 or more. */
+#define APP_POT_BRAKE_RAW_MIN 2850  /* measured rest + margin */
+#define APP_POT_BRAKE_RAW_MAX 28000 /* converted full press (see above) */
+#define APP_POT_TPS_RAW_MIN   5350  /* converted counter-clockwise end + margin */
+#define APP_POT_TPS_RAW_MAX   26900 /* measured clockwise end - margin */
 
 #endif /* APP_CONFIG_H */
