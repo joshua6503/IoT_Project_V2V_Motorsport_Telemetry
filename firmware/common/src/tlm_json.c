@@ -192,6 +192,15 @@ int tlm_json_telemetry(char *buf, size_t n, const tlm_json_telemetry_t *t)
     {
         put_u32_field(&w, "sensor_ok", t->sensor_ok);
     }
+    /* Schema: speed_kmh >= 0 and odo_m >= 0, so NaN and negatives are written as 0.0. */
+    if (t->has_speed)
+    {
+        put_fixed1_field(&w, "speed_kmh", (is_finite(t->speed_kmh) && (t->speed_kmh > 0.0f)) ? t->speed_kmh : 0.0f);
+    }
+    if (t->has_odo)
+    {
+        put_fixed1_field(&w, "odo_m", (is_finite(t->odo_m) && (t->odo_m > 0.0f)) ? t->odo_m : 0.0f);
+    }
     return writer_end(&w);
 }
 

@@ -38,10 +38,18 @@ typedef struct
     float tps_pct;
     bool has_sensor_ok;   /**< true -> optional "sensor_ok" (ALERT_SENSOR_* bitmask) is written */
     uint8_t sensor_ok;
+    bool has_speed;       /**< true -> optional "speed_kmh" is written (NaN/negative -> 0.0) */
+    float speed_kmh;
+    bool has_odo;         /**< true -> optional "odo_m" is written (NaN/negative -> 0.0) */
+    float odo_m;
 } tlm_json_telemetry_t;
 
 /**
- * @brief {"node_id","ts_ms","seq","brake_pct","temp_c","distance_cm"[,"tps_pct"][,"sensor_ok"]}
+ * @brief {"node_id","ts_ms","seq","brake_pct","temp_c","distance_cm"[,"tps_pct"][,"sensor_ok"]
+ *         [,"speed_kmh"][,"odo_m"]}
+ *
+ * The speed and odometer fields come after the older optional ones, so a caller that leaves
+ * has_speed and has_odo false (zero-initialised struct) gets exactly the earlier output.
  */
 int tlm_json_telemetry(char *buf, size_t n, const tlm_json_telemetry_t *t);
 

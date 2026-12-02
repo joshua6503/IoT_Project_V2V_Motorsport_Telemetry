@@ -2,7 +2,7 @@
 
 Broker: Mosquitto on the Raspberry Pi 5 (see `gateway/pi/`), port 1883, **username/password
 required** (one user per node: `rw612-a`, `esp32-b`; `dashboard` for the dashboard). Payloads are UTF-8 JSON validated by
-[`payload.schema.json`](payload.schema.json).
+[`payload.schema.json`](payload.schema.json). Contract version **v0.4** (2026-12-01).
 
 ```
 v2v/
@@ -13,7 +13,9 @@ v2v/
     ├── sensor/
     │   ├── brake_pct     node → broker   one value per topic (plain text)
     │   ├── temp_c        node → broker   one value per topic (plain text)
-    │   └── distance_cm   node → broker   one value per topic (plain text)
+    │   ├── distance_cm   node → broker   one value per topic (plain text)
+    │   ├── tps_pct       node → broker   one value per topic (plain text)
+    │   └── speed_kmh     node → broker   one value per topic (plain text)
     └── cmd         broker → node   commands to the node
 v2v/all/cmd         broker → every node   same commands, one message for all nodes
 ```
@@ -32,7 +34,7 @@ v2v/all/cmd         broker → every node   same commands, one message for all n
 | `v2v/{node_id}/telemetry` | node → broker | 0 | no | ≥ 5 Hz (target, to validate) | `#/$defs/telemetry` |
 | `v2v/{node_id}/alert` | node → broker | 1 | no | on event | `#/$defs/alert` |
 | `v2v/{node_id}/status` | node → broker | 1 | **yes** | on connect / LWT | `#/$defs/status` |
-| `v2v/{node_id}/sensor/{brake_pct\|temp_c\|distance_cm}` | node → broker | 0 | no | 2 Hz | plain text (below) |
+| `v2v/{node_id}/sensor/{brake_pct\|temp_c\|distance_cm\|tps_pct\|speed_kmh}` | node → broker | 0 | no | 2 Hz | plain text (below) |
 | `v2v/{node_id}/cmd` | broker → node | 1 | no | on demand | `#/$defs/cmd` |
 | `v2v/all/cmd` | broker → every node | 1 | no | on demand | `#/$defs/cmd` |
 
@@ -45,16 +47,21 @@ Rationale:
 
 ## Per-variable sensor topics (MP2)
 
-`v2v/{node_id}/sensor/brake_pct`, `.../temp_c` and `.../distance_cm` carry **one variable each** as plain
-decimal text (not JSON), UTF-8, one decimal place, `.` as separator: `42.5`, `36.8`, `250.0`.
-The literal text `null` means a sensor fault (temperature) or no echo (distance). QoS 0, not retained,
+`v2v/{node_id}/sensor/brake_pct`, `.../temp_c`, `.../distance_cm`, `.../tps_pct` and `.../speed_kmh` carry
+**one variable each** as plain decimal text (not JSON), UTF-8, one decimal place, `.` as separator:
+`42.5`, `36.8`, `250.0`, `7.0`, `87.5`.
+The literal text `null` means a sensor fault (temperature), no echo (distance) or an invalid throttle input
+(`tps_pct`). `speed_kmh` is never `null`: it comes from the model, not from a sensor. QoS 0, not retained,
 2 Hz (target, to validate). They are an addition: the JSON `telemetry` topic above is unchanged and
 remains the source of `seq` and `sensor_ok`.
 
 | Node | Publishes |
 |---|---|
-| `rw612-a` | `brake_pct`, `temp_c`, `distance_cm` |
-| `esp32-b` | `brake_pct` only |
+| `rw612-a` | `brake_pct`, `temp_c`, `distance_cm`, `tps_pct`, `speed_kmh` |
+| `esp32-b` | `brake_pct` only today; `tps_pct` and `speed_kmh` when its firmware adopts the speed model |
+
+`odo_m` has no per-variable topic: it travels only in the JSON `telemetry` message. The existing ACL
+pattern `pattern write v2v/%u/sensor/#` (`gateway/pi/acl`) already covers the two new topics.
 
 A consumer must tolerate a missing topic (the node simply never publishes it) and any text that is neither
 a finite number nor `null` must be ignored. The dashboard feeds its gauges and charts from these topics.
@@ -81,7 +88,9 @@ A publish outside these rules is dropped by the broker.
   "tps_pct": 10.0,
   "temp_c": 36.8,
   "distance_cm": 250,
-  "sensor_ok": 7
+  "sensor_ok": 7,
+  "speed_kmh": 87.5,
+  "odo_m": 1234.6
 }
 ```
 
@@ -90,11 +99,14 @@ A publish outside these rules is dropped by the broker.
 | `node_id` | yes | string | same as in the topic |
 | `ts_ms` | yes | uint32 | sender uptime in ms (wraps) |
 | `seq` | yes | uint32 | increments per telemetry message |
-| `brake_pct`, `tps_pct` | no | number 0–100 | percent |
+| `brake_pct` | no | number 0–100 | percent |
+| `tps_pct` | no | number 0–100 or `null` | throttle percent; `null` when the input is not valid |
 | `temp_c` | no | number or `null` | `null` on a sensor fault |
 | `distance_cm` | no | number ≥ 0 or `null` | `null` = no echo / fault |
 | `sensor_ok` | no | uint8 bitmask | bit0 distance, bit1 temperature, bit2 brake (`7` = all valid) |
-| `speed_kmh`, `accel_g` | no | number / `{x,y,z}` | reserved for later (IMU/speed) |
+| `speed_kmh` | no | number ≥ 0 | simulated speed, km/h (v0.4, decision D1) |
+| `odo_m` | no | number ≥ 0 | simulated distance since boot, metres, monotonic (v0.4, decisions D1/D2) |
+| `accel_g` | no | `{x,y,z}` | reserved for later (IMU) |
 
 Unknown fields are rejected by the schema. A consumer must tolerate missing optional fields.
 

@@ -27,6 +27,9 @@ SOURCES = [
     Path("firmware/common/include/alert_pattern.h"),
     Path("firmware/common/src/alert_logic.c"),
     Path("firmware/common/src/alert_pattern.c"),
+    # Simulated speed and odometer (decision D1); pure C, no includes beyond <stddef.h>.
+    Path("firmware/common/include/speed_model.h"),
+    Path("firmware/common/src/speed_model.c"),
 ]
 
 HEADER = (

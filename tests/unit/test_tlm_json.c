@@ -58,6 +58,68 @@ static void test_telemetry_with_tps_and_sensor_ok(void)
     TEST_ASSERT_EQUAL_STRING(want, buf);
 }
 
+static void test_telemetry_with_speed_and_odo(void)
+{
+    char buf[256];
+    tlm_json_telemetry_t t = nominal();
+    t.has_tps              = true;
+    t.tps_pct              = 7.0f;
+    t.has_sensor_ok        = true;
+    t.sensor_ok            = 7u;
+    t.has_speed            = true;
+    t.speed_kmh            = 87.46f;
+    t.has_odo              = true;
+    t.odo_m                = 1234.56f;
+    const char *want = "{\"node_id\":\"rw612-a\",\"ts_ms\":123456,\"seq\":812,\"brake_pct\":42.3,\"temp_c\":36.8,"
+                       "\"distance_cm\":250.0,\"tps_pct\":7.0,\"sensor_ok\":7,\"speed_kmh\":87.5,\"odo_m\":1234.6}";
+    TEST_ASSERT_EQUAL_INT((int)strlen(want), tlm_json_telemetry(buf, sizeof buf, &t));
+    TEST_ASSERT_EQUAL_STRING(want, buf);
+}
+
+static void test_telemetry_speed_only_and_odo_only(void)
+{
+    char buf[256];
+    tlm_json_telemetry_t t = nominal();
+    t.has_speed            = true;
+    t.speed_kmh            = 0.0f;
+    const char *want_speed = "{\"node_id\":\"rw612-a\",\"ts_ms\":123456,\"seq\":812,\"brake_pct\":42.3,\"temp_c\":36.8,"
+                             "\"distance_cm\":250.0,\"speed_kmh\":0.0}";
+    TEST_ASSERT_EQUAL_INT((int)strlen(want_speed), tlm_json_telemetry(buf, sizeof buf, &t));
+    TEST_ASSERT_EQUAL_STRING(want_speed, buf);
+
+    t           = nominal();
+    t.has_odo   = true;
+    t.odo_m     = 5.0f;
+    const char *want_odo = "{\"node_id\":\"rw612-a\",\"ts_ms\":123456,\"seq\":812,\"brake_pct\":42.3,\"temp_c\":36.8,"
+                           "\"distance_cm\":250.0,\"odo_m\":5.0}";
+    TEST_ASSERT_EQUAL_INT((int)strlen(want_odo), tlm_json_telemetry(buf, sizeof buf, &t));
+    TEST_ASSERT_EQUAL_STRING(want_odo, buf);
+}
+
+static void test_telemetry_speed_and_odo_never_negative_or_nan(void)
+{
+    char buf[256];
+    tlm_json_telemetry_t t = nominal();
+    t.has_speed            = true;
+    t.speed_kmh            = -3.2f;
+    t.has_odo              = true;
+    t.odo_m                = NAN;
+    TEST_ASSERT_TRUE(tlm_json_telemetry(buf, sizeof buf, &t) > 0);
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"speed_kmh\":0.0,\"odo_m\":0.0}"));
+    t.speed_kmh = INFINITY;
+    TEST_ASSERT_TRUE(tlm_json_telemetry(buf, sizeof buf, &t) > 0);
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"speed_kmh\":0.0,"));
+}
+
+static void test_telemetry_speed_and_odo_absent_by_default(void)
+{
+    char buf[256];
+    tlm_json_telemetry_t t = nominal(); /* has_speed and has_odo stay false */
+    TEST_ASSERT_TRUE(tlm_json_telemetry(buf, sizeof buf, &t) > 0);
+    TEST_ASSERT_NULL(strstr(buf, "speed_kmh"));
+    TEST_ASSERT_NULL(strstr(buf, "odo_m"));
+}
+
 static void test_telemetry_null_on_sensor_fault(void)
 {
     char buf[256];
@@ -135,6 +197,29 @@ static void test_telemetry_fits_the_mqtt_ring_buffer(void)
     int n                  = tlm_json_telemetry(buf, sizeof buf, &t);
     TEST_ASSERT_TRUE(n > 0);
     TEST_ASSERT_TRUE(n < 220);
+    TEST_ASSERT_EQUAL_INT((int)strlen(buf), n);
+}
+
+static void test_telemetry_with_all_fields_fits_the_mqtt_ring_buffer(void)
+{
+    char buf[512];
+    tlm_json_telemetry_t t = nominal();
+    t.ts_ms                = 0xFFFFFFFFu;
+    t.seq                  = 0xFFFFFFFFu;
+    t.brake_pct            = 100.0f;
+    t.temp_c               = -40.0f;
+    t.distance_cm          = 400.0f;
+    t.has_tps              = true;
+    t.tps_pct              = 100.0f;
+    t.has_sensor_ok        = true;
+    t.sensor_ok            = 255u;
+    t.has_speed            = true;
+    t.speed_kmh            = 200.0f;
+    t.has_odo              = true;
+    t.odo_m                = 1.0e12f; /* clamped by the formatter */
+    int n                  = tlm_json_telemetry(buf, sizeof buf, &t);
+    TEST_ASSERT_TRUE(n > 0);
+    TEST_ASSERT_TRUE(n < 260);
     TEST_ASSERT_EQUAL_INT((int)strlen(buf), n);
 }
 
@@ -347,6 +432,11 @@ int main(void)
     RUN_TEST(test_value1_truncation_and_nulls);
     RUN_TEST(test_telemetry_nominal_without_optionals);
     RUN_TEST(test_telemetry_with_tps_and_sensor_ok);
+    RUN_TEST(test_telemetry_with_speed_and_odo);
+    RUN_TEST(test_telemetry_speed_only_and_odo_only);
+    RUN_TEST(test_telemetry_speed_and_odo_never_negative_or_nan);
+    RUN_TEST(test_telemetry_speed_and_odo_absent_by_default);
+    RUN_TEST(test_telemetry_with_all_fields_fits_the_mqtt_ring_buffer);
     RUN_TEST(test_telemetry_null_on_sensor_fault);
     RUN_TEST(test_telemetry_nan_values_become_null_or_zero);
     RUN_TEST(test_telemetry_negative_and_rounding);
