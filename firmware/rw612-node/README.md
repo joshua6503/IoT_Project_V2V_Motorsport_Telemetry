@@ -292,6 +292,43 @@ Since the LCD work (2026-12-01) the line also carries `tps_raw=` after `tps=` (T
   - Boot lines for the heap budget: `heap: before tasks free=`, `boot: ... heap_free=`, `heap: after lcd task free=`
     and, after the first update, `lcd: first update sent, stack high-water free=<words> of 384`.
 
+### V2V over BLE on node A (F5, EdgeFast, 2026-12-02)
+
+`services/v2v_ble.{c,h}` (contract `interfaces/ble-adv.md` v0.3, name `V2V-A`), started from `main_mp2.c` with a
+10 s timeout so BLE never waits for Wi-Fi or the broker. Local setup of the git-ignored SDK copy (merged from the
+SDK example `coex_examples/coex_wifi_edgefast`, imported into the IDE workspace as reference):
+
+1. Copy into `V2V_IOT/wifi_mqtt` every file of the reference project that is missing (add-only), except
+   `wpa_supplicant-rtos/`, `wifi/cli`, `wifi/nw_utils`, the Wi-Fi CLI/test files and `source/`.
+2. From the reference `source/`: `edgefast_bluetooth_config.h`, `app_bluetooth_config.h`, `mbedtls_config_client.h`,
+   `mbedtls_user_config.h`, `ffconf_gen.h`, `usb_host_config.h`, `peripherals.{c,h}`; plus
+   `wpa_supplicant-rtos/port/mbedtls/coex_mbedtls_psa_crypto_config.h`. In `edgefast_bluetooth_config.h` set
+   `CONFIG_BT_LONG_WQ_PRIO` and `CONFIG_BT_TINYCRYPT_ECC_PRIORITY` to 3 (10 is out of range).
+3. Linker scripts: the reference `linkscripts/*` (BLE sections, littlefs symbols). Memory map (in `.cproject`):
+   QSPI_FLASH 0x680000, SYSTEM_STORAGE_region 0x08680000, SRAM 0x123000.
+4. `FreeRTOSConfig.h`: `configMAX_PRIORITIES 10`, heap 160 KiB, static allocation 1, stack overflow check 2,
+   timer task priority max-1 / queue 10 / stack 1024 words, `INCLUDE_xTaskAbortDelay`, `INCLUDE_xResumeFromISR`,
+   `INCLUDE_xEventGroupSetBitFromISR` 1. `mcux_config.h`: the `V2V F5 BLE` block (mbedtls 3, framework work queue,
+   secure storage values from the reference).
+5. `.cproject` (committed) carries include paths, defines, Ethermind/els_pkc libs, `-imacros app_bluetooth_config.h`
+   and the excluded `edgefast/bluetooth/source/shell`.
+
+BLE controller image, once per board (SDK `component/conn_fwloader/readme.txt`, step 4), J-Link Commander:
+
+```
+device RW612
+si SWD
+speed 4000
+connect
+loadbin <V2V_IOT>\wifi_mqtt\component\conn_fwloader\fw_bin\rw61x\rw61x_sb_ble_a2.bin,0x08540000
+verifybin <V2V_IOT>\wifi_mqtt\component\conn_fwloader\fw_bin\rw61x\rw61x_sb_ble_a2.bin,0x08540000
+```
+
+Boot lines: `ble: bt_enable ok`, `ble: settings_load 0` (needed before scan/adv, or they return -EAGAIN),
+`ble: ready scan=50/100 ms adv=30-60 ms burst=1000 ms seq0=... heap=...`; RX: `ble: rx alert ... (BLE, no broker)`.
+Bench 2026-12-02: heap ~90 KB free after BLE init, heap_min 88 KB; alerts both ways A<->B. Known issue: MQTT publish
+errors with BLE scanning on (`pub_err` 7171 and `mq_dc` 6 in ~10 min, vs 0 without BLE): open, to investigate.
+
 ### F3 measurements (2026-11-23, iPhone hotspot, broker on the laptop)
 
 Final configuration (`sense` prio 4, 1024-byte MQTT buffer, HC-SR04 echo cap 30 ms), 3-minute runs:

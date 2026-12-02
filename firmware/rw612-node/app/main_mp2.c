@@ -44,6 +44,9 @@
 #include "speed_model.h"
 #include "tlm_json.h"
 #include "tlm_mqtt.h"
+#if APP_BLE_ENABLE
+#include "v2v_ble.h"
+#endif
 
 #if defined(__has_include)
 #if !__has_include("net_config.h")
@@ -117,8 +120,10 @@ typedef struct
     int echo_err;
     uint32_t slot_late_max_ms; /* worst lateness of the 50 ms pot slot (DEC-010 monitoring) */
     uint32_t slot_resyncs;     /* times the grid was resynchronised (more than one period late) */
-    bool rem_active;           /* a dashboard command (DEC-013) alert is pending */
+    bool rem_active;           /* a remote alert (dashboard cmd, DEC-013, or V2V BLE) is pending */
     v2v_severity_t rem_sev;
+    v2v_alert_type_t rem_type; /* type of the last remote alert applied */
+    lcd_src_t rem_src;         /* where it came from: LCD_SRC_MQTT or LCD_SRC_BLE (LCD line 2) */
     int32_t adc_int[BOARD_ADC_INTERNAL_COUNT]; /* APP_ADC_DIAG: vref_12, vbat_s, vssa raw (INT32_MIN = none) */
 } snapshot_t;
 
@@ -328,6 +333,8 @@ static void sense_task(void *arg)
     unsigned diag_slot     = 0u;
     uint16_t alert_seq                = 0u;
     v2v_alert_type_t last_alert_type  = V2V_ALERT_NONE;
+    v2v_alert_type_t rem_type         = V2V_ALERT_NONE; /* last remote alert applied (LCD) */
+    lcd_src_t rem_src                 = LCD_SRC_NONE;
     v2v_severity_t last_alert_sev     = V2V_SEVERITY_INFO;
 
     uint32_t now      = board_time_ms();
@@ -470,6 +477,17 @@ static void sense_task(void *arg)
                     s_alert_drops++;
                 }
             }
+#if APP_BLE_ENABLE
+            /* V2V broadcast of LOCAL alerts only (a received alert never reaches here: no loops, ble-adv.md). */
+            if ((alert.type != V2V_ALERT_NONE) && ((alert.type != last_alert_type) || (alert.severity != last_alert_sev)))
+            {
+                v2v_ble_tx(alert.type, alert.severity, false, tlm.ts_ms);
+            }
+            if ((alert.type == V2V_ALERT_NONE) && (last_alert_type != V2V_ALERT_NONE))
+            {
+                v2v_ble_tx(last_alert_type, last_alert_sev, true, tlm.ts_ms); /* the local alert ended */
+            }
+#endif
             last_alert_type = alert.type;
             last_alert_sev  = alert.severity;
 
@@ -507,6 +525,8 @@ static void sense_task(void *arg)
             snap.slot_late_max_ms      = slot_late_max;
             snap.slot_resyncs          = slot_resyncs;
             snap.rem_active            = alert_actuation_remote_active(&snap.rem_sev);
+            snap.rem_type              = rem_type;
+            snap.rem_src               = rem_src;
             for (unsigned i = 0u; i < BOARD_ADC_INTERNAL_COUNT; i++)
             {
                 snap.adc_int[i] = adc_int[i];
@@ -526,7 +546,25 @@ static void sense_task(void *arg)
         while (xQueueReceive(s_remote_q, &rc, 0) == pdTRUE)
         {
             alert_actuation_remote(&rc, board_time_ms());
+            if (rc.kind == ALERT_CMD_ALERT)
+            {
+                rem_type = rc.alert_type;
+                rem_src  = LCD_SRC_MQTT;
+            }
         }
+#if APP_BLE_ENABLE
+        /* V2V alerts heard over BLE (already de-duplicated and logged by the v2v_ble task): same actuation as a
+         * dashboard command, no broker involved, never re-broadcast. */
+        while (v2v_ble_poll(&rc))
+        {
+            alert_actuation_remote(&rc, board_time_ms());
+            if (rc.kind == ALERT_CMD_ALERT)
+            {
+                rem_type = rc.alert_type;
+                rem_src  = LCD_SRC_BLE;
+            }
+        }
+#endif
 
         alert_actuation_update(&alert, tlm.tps_pct, board_time_ms());
 
@@ -541,15 +579,22 @@ static void sense_task(void *arg)
 static void log_line(const snapshot_t *s, const tlm_mqtt_stats_t *m)
 {
     char b_dist[16], b_temp[16], b_brake[16], b_brake_f[16], b_tps[16], b_spd[16], b_odo[16];
-    char line[640];
+    char line[768]; /* 640 before the BLE counters */
     char nif[48];
     tlm_mqtt_netif_text(nif, sizeof nif);
+#if APP_BLE_ENABLE
+    v2v_ble_stats_t bs;
+    v2v_ble_stats(&bs);
+#endif
     (void)snprintf(line, sizeof line,
                    "t=%u dist=%s temp=%s brake=%s brake_f=%s brake_raw=%d tps=%s tps_raw=%d spd=%s odo=%s alert=%s sev=%s fault=%d"
                    " echo_us=%u echo_err=%d dht_st=%d dht_ok=%u dht_cks=%u dht_to=%u dht_nr=%u"
                    " slot_late_max=%u resyncs=%u wf=%d wf_dc=%u mq=%d mq_dc=%u mq_rc=%u pub_ok=%u pub_err=%u sen_ok=%u sen_err=%u"
                    " al_drop=%u heap=%u heap_min=%u rssi=%d rem=%s sub=%u cmd_rx=%u cmd_ok=%u cmd_bad=%u cmd_dup=%u cmd_qd=%u"
                    " lcd=0x%02x lcd_fr=%u lcd_err=%u"
+#if APP_BLE_ENABLE
+                   " ble=%d ble_tx=%u ble_rx=%u ble_dup=%u ble_bad=%u ble_self=%u ble_unk=%u ble_qd=%u/%u ble_adv_err=%u"
+#endif
 #if APP_ADC_DIAG
                    " adc_vref=%d adc_vbat=%d adc_vss=%d"
 #endif
@@ -570,6 +615,10 @@ static void log_line(const snapshot_t *s, const tlm_mqtt_stats_t *m)
                    (unsigned)m->sub_ok, (unsigned)m->cmd_rx, (unsigned)s_cmd_ok, (unsigned)s_cmd_bad, (unsigned)s_cmd_dup,
                    (unsigned)(m->cmd_q_drop + s_remote_drops),
                    (unsigned)s_lcd_addr, (unsigned)s_lcd_frames, (unsigned)s_lcd_err,
+#if APP_BLE_ENABLE
+                   v2v_ble_ready() ? 1 : 0, (unsigned)bs.tx, (unsigned)bs.rx, (unsigned)bs.dup, (unsigned)bs.bad,
+                   (unsigned)bs.self, (unsigned)bs.unknown, (unsigned)bs.rx_drop, (unsigned)bs.tx_drop, (unsigned)bs.adv_err,
+#endif
 #if APP_ADC_DIAG
                    (int)s->adc_int[0], (int)s->adc_int[1], (int)s->adc_int[2],
 #endif
@@ -893,6 +942,12 @@ static void lcd_task(void *arg)
             d.brake_valid = (s.sensor_ok & ALERT_SENSOR_BRAKE) != 0u;
             d.brake_pct   = s.brake_pct; /* filtered value, the one alert_evaluate() uses */
             d.alert_type  = s.alert_type;
+            if (s.rem_active)
+            {
+                d.remote_src  = s.rem_src; /* line 2 says BLE or MQT: the demo proof of the path */
+                d.remote_type = s.rem_type;
+                d.remote_sev  = s.rem_sev;
+            }
             d.speed_valid = true; /* speed_model output, always valid */
             d.speed_kmh   = s.speed_kmh;
         }
@@ -931,6 +986,21 @@ static void lcd_task(void *arg)
 #endif
 
 /* ------------------------------------------------------------------------- */
+
+#if (configCHECK_FOR_STACK_OVERFLOW > 0)
+/* Required by configCHECK_FOR_STACK_OVERFLOW (2 since F5 BLE bring-up). Called from the context switch, so no
+ * logging here: keep the task name for the debugger and stop. */
+volatile const char *g_stack_overflow_task = NULL;
+void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
+{
+    (void)xTask;
+    g_stack_overflow_task = pcTaskName;
+    taskDISABLE_INTERRUPTS();
+    for (;;)
+    {
+    }
+}
+#endif
 
 int main(void)
 {
@@ -979,6 +1049,12 @@ int main(void)
     }
     board_log("boot: sense prio=%u tlm prio=%u heap_free=%u", (unsigned)APP_SENSE_PRIO, (unsigned)APP_TLM_PRIO,
               (unsigned)xPortGetFreeHeapSize());
+#if APP_BLE_ENABLE
+    /* Its own task: BLE must not depend on the tlm task, which exits when Wi-Fi fails. */
+    (void)v2v_ble_start((uint16_t)APP_BLE_NODE_ID);
+    board_log("heap: after v2v_ble task free=%u (stack %u words, prio %u)", (unsigned)xPortGetFreeHeapSize(),
+              (unsigned)APP_BLE_STACK_WORDS, (unsigned)APP_BLE_PRIO);
+#endif
 #if APP_ENABLE_LCD
     /* Created last so the heap line above is the "before LCD" figure. Priority 0 (tskIDLE_PRIORITY): it runs only
      * when every other task is blocked, so its blocking I2C writes never delay tlm or the Wi-Fi tasks (time
