@@ -7,7 +7,8 @@
  *  - BOOT button -> manual alert (info) + node-local confirmation
  *  - LEDs / buzzer driven by alert_pattern_for() (DEC-004)
  *  - telemetry 5 Hz, alerts QoS 1, status retained + LWT (node_net.cpp)
- *  - per-variable topic sensor/brake_pct 2 Hz, plain text (MP2)
+ *  - speed_model_step() each sample -> speed_kmh and odo_m (decisions D1, D2)
+ *  - per-variable topics sensor/{brake_pct,tps_pct,speed_kmh,temp_c,distance_cm} 2 Hz each, plain text
  * The main loop never blocks: no delay(), everything is scheduled with millis().
  */
 #include <Preferences.h>
@@ -19,9 +20,11 @@
 #include "node_net.h"
 #include "src/alert_logic.h"
 #include "src/alert_pattern.h"
+#include "src/speed_model.h"
 #include "src/v2v_protocol.h"
 
-static alert_ctx_t s_alert_ctx;
+static alert_ctx_t   s_alert_ctx;
+static speed_model_t s_speed; /* simulated speed and odometer from TPS and brake (D1) */
 static alert_t     s_alert = {V2V_ALERT_NONE, V2V_SEVERITY_INFO, false};
 
 static float    s_brake_pct  = 0.0f;
@@ -70,8 +73,10 @@ static uint32_t s_next_sensor_ms = 0;
 
 /* Per-variable topic rate (MP2); default here so an older config.h still builds. */
 #ifndef SENSOR_PERIOD_MS
-#define SENSOR_PERIOD_MS 500u /* 2 Hz */
+#define SENSOR_PERIOD_MS 500u /* 2 Hz per topic */
 #endif
+/* One topic per slot, round-robin: each topic is published every SENSOR_PERIOD_MS, the load stays smooth. */
+#define SENSOR_SLOT_MS (SENSOR_PERIOD_MS / (uint32_t)NET_SENSOR_COUNT)
 
 #define TLM_JSON_MAX NET_TLM_JSON_MAX /* shared with the publish queue item in node_net.cpp */
 
@@ -143,6 +148,10 @@ static void sample_sensors(uint32_t now)
                   (temp_ok ? ALERT_SENSOR_TEMP : 0u);
     s_tps_valid = tps_ok;
 
+    /* An invalid input counts as 0 % (no throttle / no brake), as on node A. */
+    speed_model_step(&s_speed, tps_ok ? s_tps_pct : 0.0f, brake_ok ? s_brake_pct : 0.0f,
+                     (float)BRAKE_SAMPLE_MS / 1000.0f);
+
     telemetry_t t = {};
     t.ts_ms       = now;
     t.distance_cm = dist_ok ? s_dist_cm : -1.0f;
@@ -181,6 +190,8 @@ static void publish_telemetry(uint32_t now)
     len = json_opt(json, sizeof(json), len, "tps_pct", s_tps_valid, s_tps_pct);
     len = json_opt(json, sizeof(json), len, "temp_c", (s_sensor_ok & ALERT_SENSOR_TEMP) != 0u, s_temp_c);
     len = json_opt(json, sizeof(json), len, "distance_cm", (s_sensor_ok & ALERT_SENSOR_DIST) != 0u, s_dist_cm);
+    len = json_opt(json, sizeof(json), len, "speed_kmh", true, s_speed.speed_kmh);
+    len = json_opt(json, sizeof(json), len, "odo_m", true, s_speed.odo_m);
     int n = snprintf(json + len, sizeof(json) - len, ",\"sensor_ok\":%u}", (unsigned)s_sensor_ok);
     len   = ((n > 0) && ((size_t)n < sizeof(json) - len)) ? len + (size_t)n : len;
     s_tlm_seq++; /* counts every sample, so a gap on the broker means loss */
@@ -194,20 +205,37 @@ static void publish_telemetry(uint32_t now)
     }
 }
 
-/** v2v/<node>/sensor/brake_pct: plain decimal, one decimal place, "null" when the brake reading is invalid. */
-static void publish_sensor(void)
+/** Plain decimal text, one decimal place, or "null" when @p valid is false (interfaces/mqtt-topics.md). */
+static void publish_sensor_value(net_sensor_t which, bool valid, float v)
 {
     char txt[16];
-    int  n;
-    if ((s_sensor_ok & ALERT_SENSOR_BRAKE) != 0u)
+    int  n = valid ? snprintf(txt, sizeof(txt), "%.1f", (double)v) : snprintf(txt, sizeof(txt), "null");
+    (void)net_publish_sensor(which, txt, n); /* informative: dropped when the link is down */
+}
+
+/** One per-variable topic per call, round-robin. */
+static void publish_sensor(void)
+{
+    static uint8_t s_slot = 0;
+    switch (s_slot)
     {
-        n = snprintf(txt, sizeof(txt), "%.1f", (double)s_brake_pct);
+    case NET_SENSOR_BRAKE_PCT:
+        publish_sensor_value(NET_SENSOR_BRAKE_PCT, (s_sensor_ok & ALERT_SENSOR_BRAKE) != 0u, s_brake_pct);
+        break;
+    case NET_SENSOR_TPS_PCT:
+        publish_sensor_value(NET_SENSOR_TPS_PCT, s_tps_valid, s_tps_pct);
+        break;
+    case NET_SENSOR_SPEED_KMH:
+        publish_sensor_value(NET_SENSOR_SPEED_KMH, true, s_speed.speed_kmh); /* never null: from the model */
+        break;
+    case NET_SENSOR_TEMP_C:
+        publish_sensor_value(NET_SENSOR_TEMP_C, (s_sensor_ok & ALERT_SENSOR_TEMP) != 0u, s_temp_c);
+        break;
+    default:
+        publish_sensor_value(NET_SENSOR_DISTANCE_CM, (s_sensor_ok & ALERT_SENSOR_DIST) != 0u, s_dist_cm);
+        break;
     }
-    else
-    {
-        n = snprintf(txt, sizeof(txt), "null");
-    }
-    (void)net_publish_sensor_brake(txt, n); /* informative: dropped when the link is down */
+    s_slot = (uint8_t)((s_slot + 1u) % (uint8_t)NET_SENSOR_COUNT);
 }
 
 void setup()
@@ -234,6 +262,7 @@ void setup()
 #if defined(BUZZER_SELFTEST) && BUZZER_SELFTEST
     io_buzzer_selftest();
 #endif
+    speed_model_init(&s_speed, NULL); /* defaults (target, to validate) */
     alert_init(&s_alert_ctx, NULL); /* bench defaults from firmware/common (ASSUMPTION, OPEN-005) */
     net_init();
 
@@ -241,7 +270,7 @@ void setup()
     s_next_brake_ms  = now;
     s_next_tlm_ms    = now + TELEMETRY_PERIOD_MS;
     s_next_status_ms = now + STATUS_LOG_MS;
-    s_next_sensor_ms = now + 100u; /* offset from the 200 ms telemetry tick */
+    s_next_sensor_ms = now + SENSOR_SLOT_MS; /* offset from the 200 ms telemetry tick */
 }
 
 void loop()
@@ -267,7 +296,7 @@ void loop()
         publish_telemetry(now);
     }
 
-    if (due(now, &s_next_sensor_ms, SENSOR_PERIOD_MS))
+    if (due(now, &s_next_sensor_ms, SENSOR_SLOT_MS))
     {
         publish_sensor();
     }
@@ -300,10 +329,10 @@ void loop()
     {
         char diag[128];
         net_diag_str(diag, sizeof(diag));
-        Serial.printf("[st] wifi=%d mqtt=%d brake=%.1f%% (%lu mV) tps=%.1f%% (%lu mV) dist=%.1f cm (echo %lu us) temp=%.1f C sensor_ok=%u alert=%s remote=%d tlm sent=%lu drop=%lu boots=%lu rst=%s prev=%s wd=\"%s\" %s\n",
+        Serial.printf("[st] wifi=%d mqtt=%d brake=%.1f%% (%lu mV) tps=%.1f%% (%lu mV) dist=%.1f cm (echo %lu us) temp=%.1f C speed=%.1f km/h odo=%.1f m sensor_ok=%u alert=%s remote=%d tlm sent=%lu drop=%lu boots=%lu rst=%s prev=%s wd=\"%s\" %s\n",
                       (int)net_wifi_connected(), (int)net_mqtt_connected(), (double)s_brake_pct,
                       (unsigned long)s_brake_mv, (double)s_tps_pct, (unsigned long)s_tps_mv, (double)s_dist_cm,
-                      (unsigned long)io_us_last_echo_us(), (double)s_temp_c, (unsigned)s_sensor_ok, alert_type_str(s_alert.type),
+                      (unsigned long)io_us_last_echo_us(), (double)s_temp_c, (double)s_speed.speed_kmh, (double)s_speed.odo_m, (unsigned)s_sensor_ok, alert_type_str(s_alert.type),
                       (int)io_remote_active(now), (unsigned long)s_tlm_sent, (unsigned long)s_tlm_drop, (unsigned long)s_boot_count,
                       s_reset_reason, s_prev_rst, s_wd_reason, diag);
     }

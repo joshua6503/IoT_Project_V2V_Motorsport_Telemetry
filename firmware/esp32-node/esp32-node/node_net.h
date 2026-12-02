@@ -53,9 +53,20 @@ bool net_mqtt_connected(void);
 /** Telemetry, QoS 0. Returns false if not sent (offline / outbox backlog). */
 bool net_publish_telemetry(const char *json, int len);
 
-/** Per-variable topic v2v/<node>/sensor/brake_pct: plain text (e.g. "42.5" or "null"), QoS 0, not
- *  retained. Shares the telemetry publish task and queue; never blocks. Returns false if dropped. */
-bool net_publish_sensor_brake(const char *txt, int len);
+/** Per-variable topics v2v/<node>/sensor/<name> (interfaces/mqtt-topics.md). */
+typedef enum
+{
+    NET_SENSOR_BRAKE_PCT = 0,
+    NET_SENSOR_TPS_PCT,
+    NET_SENSOR_SPEED_KMH,
+    NET_SENSOR_TEMP_C,
+    NET_SENSOR_DISTANCE_CM,
+    NET_SENSOR_COUNT
+} net_sensor_t;
+
+/** Publish one per-variable topic: plain text (e.g. "42.5" or "null"), QoS 0, not retained. Shares the
+ *  telemetry publish task and queue; never blocks. Returns false if dropped. */
+bool net_publish_sensor(net_sensor_t which, const char *txt, int len);
 
 /** Fill @p buf with link/publish diagnostics (BSSID, channel, RSSI, longest publish since the
  *  last call, publish ok/fail counters, last MQTT transport errno). Resets the max. */

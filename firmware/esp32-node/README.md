@@ -71,6 +71,14 @@ bench on 2026-11-23 and is no longer an ASSUMPTION.
 - Distance and temperature feed `alert_evaluate()`, so `obstacle` and `overtemp` alerts work like on node A
   and every new alert (type or severity change) is published.
 
+## Speed and topics (F5, decisions D1, D2)
+
+`speed_model_step()` (firmware/common, synced into `src/`) runs every brake sample (20 Hz) with TPS and
+brake; an invalid input counts as 0 %. The JSON `telemetry` gains `tps_pct`, `temp_c`, `distance_cm`
+(`null` when invalid), `speed_kmh` and `odo_m`. Five per-variable topics `v2v/esp32-b/sensor/{brake_pct,
+tps_pct,speed_kmh,temp_c,distance_cm}` go out at 2 Hz each, one per 100 ms slot, round-robin
+(`speed_kmh` is never `null`). Model parameters are (target, to validate).
+
 ## Behaviour
 
 - Brake % from the pot, 20 Hz, fed to `alert_evaluate()` (firmware/common): ≥ 70 % and ≥ 150 %/s

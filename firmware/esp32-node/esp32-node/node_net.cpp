@@ -19,6 +19,14 @@
 #define TOPIC_CMD_ALL   "v2v/all/cmd"
 #define TOPIC_TELEMETRY "v2v/" NODE_ID_STR "/telemetry"
 #define TOPIC_SENSOR_BRAKE "v2v/" NODE_ID_STR "/sensor/brake_pct"
+#define TOPIC_SENSOR_TPS   "v2v/" NODE_ID_STR "/sensor/tps_pct"
+#define TOPIC_SENSOR_SPEED "v2v/" NODE_ID_STR "/sensor/speed_kmh"
+#define TOPIC_SENSOR_TEMP  "v2v/" NODE_ID_STR "/sensor/temp_c"
+#define TOPIC_SENSOR_DIST  "v2v/" NODE_ID_STR "/sensor/distance_cm"
+
+/* Index = net_sensor_t; telemetry items use topic index TLM_TOPIC_JSON. */
+static const char *const SENSOR_TOPICS[NET_SENSOR_COUNT] = {TOPIC_SENSOR_BRAKE, TOPIC_SENSOR_TPS, TOPIC_SENSOR_SPEED,
+                                                            TOPIC_SENSOR_TEMP, TOPIC_SENSOR_DIST};
 #define TOPIC_ALERT     "v2v/" NODE_ID_STR "/alert"
 #define TOPIC_STATUS    "v2v/" NODE_ID_STR "/status"
 
@@ -37,14 +45,15 @@
  *    silently "connected" and mute.
  *  - Do not lower network.timeout_ms: on the home router an MQTT connect takes ~3 s and a
  *    3 s timeout made the node flap. Wi-Fi modem sleep is off for the same latency reason. */
-#define TLM_QUEUE_DEPTH 4
+#define TLM_QUEUE_DEPTH 8 /* 5 Hz JSON + 5 sensor topics at 2 Hz = up to 15 items/s, bursts of a few */
+#define TLM_TOPIC_JSON  0xFFu
 #define TLM_STUCK_MS    20000u /* queue full and no task progress this long -> restart            */
 #define TLM_NOPUB_MS    60000u /* Wi-Fi up but no telemetry accepted by the client this long -> restart */
 typedef struct
 {
     char json[NET_TLM_JSON_MAX];
     int  len;
-    bool sensor; /* true: per-variable topic v2v/<node>/sensor/brake_pct (plain text) */
+    uint8_t topic; /* TLM_TOPIC_JSON, or a net_sensor_t: per-variable topic (plain text) */
 } tlm_item_t;
 static QueueHandle_t     s_tlm_queue       = NULL;
 static volatile uint32_t s_tlm_progress_ms = 0;
@@ -376,14 +385,14 @@ static void telemetry_task(void *arg)
             if (s_mqtt_up)
             {
                 uint32_t t0 = micros();
-                int      r  = esp_mqtt_client_publish(s_client, item.sensor ? TOPIC_SENSOR_BRAKE : TOPIC_TELEMETRY,
+                int      r  = esp_mqtt_client_publish(s_client, (item.topic != TLM_TOPIC_JSON) ? SENSOR_TOPICS[item.topic] : TOPIC_TELEMETRY,
                                                       item.json, item.len, 0, 0);
                 uint32_t dt = micros() - t0;
                 if (dt > s_pub_max_us)
                 {
                     s_pub_max_us = dt;
                 }
-                if (item.sensor)
+                if (item.topic != TLM_TOPIC_JSON)
                 {
                     /* Watchdog rule (b) and pubok/pubfail keep meaning "telemetry" only. */
                     if (r >= 0)
@@ -572,7 +581,7 @@ bool net_mqtt_connected(void)
     return s_mqtt_up;
 }
 
-static bool queue_publish(const char *txt, int len, bool sensor)
+static bool queue_publish(const char *txt, int len, uint8_t topic)
 {
     if (!s_mqtt_up || s_tlm_queue == NULL || len <= 0 || len >= (int)sizeof(((tlm_item_t *)0)->json))
     {
@@ -582,18 +591,18 @@ static bool queue_publish(const char *txt, int len, bool sensor)
     memcpy(item.json, txt, len);
     item.json[len] = 0;
     item.len       = len;
-    item.sensor    = sensor;
+    item.topic     = topic;
     return xQueueSend(s_tlm_queue, &item, 0) == pdTRUE; /* full queue = link is slow: drop */
 }
 
 bool net_publish_telemetry(const char *json, int len)
 {
-    return queue_publish(json, len, false);
+    return queue_publish(json, len, TLM_TOPIC_JSON);
 }
 
-bool net_publish_sensor_brake(const char *txt, int len)
+bool net_publish_sensor(net_sensor_t which, const char *txt, int len)
 {
-    return queue_publish(txt, len, true);
+    return ((unsigned)which < (unsigned)NET_SENSOR_COUNT) && queue_publish(txt, len, (uint8_t)which);
 }
 
 void net_diag_str(char *buf, size_t size)
