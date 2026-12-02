@@ -82,7 +82,7 @@ static void test_protocol_field_offsets_match_ble_gatt_md(void)
 
 static void test_protocol_version_encoding(void)
 {
-    TEST_ASSERT_EQUAL_HEX8(0x01, V2V_PROTOCOL_VERSION);
+    TEST_ASSERT_EQUAL_HEX8(0x02, V2V_PROTOCOL_VERSION);
 }
 
 /* ------------------------------------------------------------------------- */

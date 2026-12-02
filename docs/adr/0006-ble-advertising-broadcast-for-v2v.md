@@ -8,7 +8,7 @@
 
 - [ADR-0001](0001-ble-for-v2v-instead-of-thread.md) chose BLE for V2V with a custom GATT
   service (RW612 as peripheral/server, ESP32 as central/client, see
-  [`interfaces/ble-gatt.md`](../../interfaces/ble-gatt.md)). Its own consequences already
+  [`interfaces/ble-adv.md`](../../interfaces/ble-adv.md), formerly `ble-gatt.md`). Its own consequences already
   noted that point-to-point connections do not scale and that an advertising-based
   variant would be needed.
 - V2V events (hard brake, obstacle, over-temperature) are small (`v2v_packet_t`, 16 bytes)
@@ -35,8 +35,9 @@ The receiver dedupes by `(node_id, seq)`, as the protocol already defines.
 - − No delivery acknowledgement; latency depends on the advertising and scan intervals
   (measure, REQ-NF-001; target, to validate).
 - − Advertising payload is small; the packet layout may need to change.
-- Follow-up: change the contract in `interfaces/` first (`ble-gatt.md` still describes
-  the GATT design; golden rule 1), then implement in firmware. Not done in this ADR.
+- Follow-up: change the contract in `interfaces/` first (golden rule 1), then implement in firmware.
+  Contract done 2026-12-01: `interfaces/ble-adv.md` v0.2 (legacy non-connectable advertising, manufacturer
+  data, company ID `0xFFFF` as an ASSUMPTION), `v2v_protocol.h` v0.2. Plan: `docs/ble-v2v-plan.md`.
 
 ## Alternatives considered
 

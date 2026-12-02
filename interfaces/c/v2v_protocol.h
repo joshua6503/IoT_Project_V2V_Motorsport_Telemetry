@@ -2,7 +2,7 @@
  * @file v2v_protocol.h
  * @brief V2V wire protocol - single source of truth for the binary alert packet.
  *
- * Contract documented in interfaces/ble-gatt.md. Any change here MUST be
+ * Contract documented in interfaces/ble-adv.md. Any change here MUST be
  * reflected there first (contracts-first, see docs/adr/0004).
  *
  * Portability: C99 + C++ (MCUXpresso/arm-none-eabi-gcc, Arduino-ESP32, host gcc).
@@ -22,7 +22,7 @@ extern "C" {
 /* Protocol version                                                          */
 /* ------------------------------------------------------------------------- */
 #define V2V_PROTOCOL_VERSION_MAJOR 0u
-#define V2V_PROTOCOL_VERSION_MINOR 1u
+#define V2V_PROTOCOL_VERSION_MINOR 2u /* v0.2: V2V_FLAG_CLEAR + BLE advertising constants (ADR-0006) */
 /** Encoded on the wire as one byte: high nibble = major, low nibble = minor. */
 #define V2V_PROTOCOL_VERSION \
     ((uint8_t)((V2V_PROTOCOL_VERSION_MAJOR << 4) | (V2V_PROTOCOL_VERSION_MINOR & 0x0Fu)))
@@ -61,6 +61,27 @@ typedef enum
 
 /** Bits of v2v_packet_t::flags. */
 #define V2V_FLAG_CRC_PRESENT 0x01u /**< crc16 field is valid. */
+/** This packet ENDS the alert named in alert_type (which must not be V2V_ALERT_NONE). Receivers clear the
+ *  remote alert. Unknown flag bits are ignored on receive. */
+#define V2V_FLAG_CLEAR       0x02u
+
+/* ------------------------------------------------------------------------- */
+/* BLE advertising transport (interfaces/ble-adv.md, ADR-0006)               */
+/* ------------------------------------------------------------------------- */
+/** Company ID of the Manufacturer Specific Data element. ASSUMPTION: 0xFFFF is a test / internal-use value
+ *  (official Bluetooth SIG source not consulted; secondary sources only). Change here to change everywhere. */
+#define V2V_BLE_COMPANY_ID       0xFFFFu
+#define V2V_BLE_AD_TYPE_MFR      0xFFu /**< AD type "Manufacturer Specific Data". */
+#define V2V_BLE_MFR_LEN          18u   /**< company ID (2) + v2v_packet_t (16). */
+#define V2V_BLE_AD_LEN           20u   /**< whole AD element: length byte + type + MFR_LEN. */
+/** Burst on an alert start / end (target, to validate). */
+#define V2V_BLE_BURST_MS         1000u
+#define V2V_BLE_ADV_INTERVAL_MIN_MS 30u /**< target, to validate */
+#define V2V_BLE_ADV_INTERVAL_MAX_MS 60u /**< target, to validate */
+#define V2V_BLE_SCAN_INTERVAL_MS 100u   /**< target, to validate */
+#define V2V_BLE_SCAN_WINDOW_MS   50u    /**< target, to validate */
+/** Duration the receiver gives a received alert (the packet carries none); same as the DEC-013 default. */
+#define V2V_BLE_RX_ALERT_MS      3000u
 
 /* ------------------------------------------------------------------------- */
 /* Alert packet (16 bytes)                                                   */

@@ -7,7 +7,7 @@ it is implemented. See [ADR-0004](../docs/adr/0004-monorepo-contracts-first.md).
 |---|---|---|
 | [`mqtt-topics.md`](mqtt-topics.md) | MQTT topic tree, QoS, retain, example payloads | both nodes, simulator, dashboard |
 | [`payload.schema.json`](payload.schema.json) | JSON Schema (draft 2020-12) for MQTT payloads | simulator, integration tests, dashboard |
-| [`ble-gatt.md`](ble-gatt.md) | V2V GATT service, characteristics, binary layout | both nodes |
+| [`ble-adv.md`](ble-adv.md) | V2V BLE advertising format (manufacturer data), burst timing, scan rules, binary layout | both nodes |
 | [`c/v2v_protocol.h`](c/v2v_protocol.h) | C types for the binary V2V packet | RW612 firmware, ESP32 firmware (via copy), unit tests |
 
 ## Change procedure

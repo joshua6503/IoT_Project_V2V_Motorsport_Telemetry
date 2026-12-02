@@ -30,7 +30,7 @@ Nature of the traffic:
 ## Decision
 
 V2V messaging uses **BLE** with a custom GATT service
-([`interfaces/ble-gatt.md`](../../interfaces/ble-gatt.md)). Thread/802.15.4 mesh is
+(`interfaces/ble-gatt.md`, replaced by [`interfaces/ble-adv.md`](../../interfaces/ble-adv.md)). Thread/802.15.4 mesh is
 kept in the roadmap (M4).
 
 Supersedes the 802.15.4/Thread V2V wording of the school design (Actividad 3).

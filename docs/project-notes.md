@@ -4,6 +4,21 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
 ## 2026-12-01
 
+- Joshua's decisions on `docs/ble-v2v-plan.md` (BLE V2V, F5; none changes ADR-0006, so no new ADR; summary row D6 in ARQUITECTURA §6):
+  1. ESP32: `huge_app` partition approved **if the board has 4 MB flash** (read with `esptool flash_id` when node B is connected and
+     report it); built-in BLE (Bluedroid), NimBLE-Arduino only if it fails on size, RAM or coexistence.
+  2. Node A: keep the `wifi_mqtt` base and add EdgeFast BLE; time box 3 h of integration; if it does not build and advertise/scan with
+     Wi-Fi up by then, stop and report (fallback: port our app onto `coex_wifi_edgefast`).
+  3. Flashing `rw61x_sb_ble_a2.bin` at `0x08540000` by hand, once per board (SDK `conn_fwloader/readme.txt`, steps 2-4), steps go in the firmware README.
+  4. Company ID `0xFFFF` for the demo, ASSUMPTION (test/internal-use value; official SIG source not consulted).
+  5. `V2V_FLAG_CLEAR` added; `v2v_node_info_t` stays for now.
+  6. BLE stack calls in `services/`; `fsl_*` includes only in `board/`.
+  7. `configMAX_PRIORITIES` 5 -> 10, keep sense > tlm > lcd, give EdgeFast the priorities it expects.
+  8. Random initial `seq` at boot; `configTOTAL_HEAP_SIZE` 160 KiB, then tune with `heap_min`.
+- Contract step done: `interfaces/ble-gatt.md` replaced by `interfaces/ble-adv.md` (v0.2), `v2v_protocol.h` v0.2 (`V2V_FLAG_CLEAR`,
+  `V2V_BLE_*` constants, minor 1 -> 2), MQTT contract v0.5 (optional `ble_rx`, `ble_tx`). Order: pure logic `firmware/common/v2v_adv` next;
+  ESP32 integration after the node B HC-SR04 timeout commit; RW612 integration after the commit that closes OPEN-014.
+
 - Node B (esp32-b) firmware F5, not yet bench-tested: HC-SR04 (echo ISR, non-blocking), DHT11 (own task,
   Adafruit library), TPS pot on GPIO34, `speed_model`, v0.4 telemetry fields and the five sensor topics at 2 Hz;
   distance and temperature feed `alert_evaluate()`. Node B now also uses the 16x2 LCD + PCF8574T (hd44780 library,

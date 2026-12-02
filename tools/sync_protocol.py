@@ -33,6 +33,12 @@ SOURCES = [
     # 16x2 LCD text formatter shared with node A (decision D4); includes v2v_protocol.h.
     Path("firmware/common/include/lcd_text.h"),
     Path("firmware/common/src/lcd_text.c"),
+    # V2V over BLE advertising (ADR-0006): packet/AD (de)serialisation and the mapping to alert_cmd_t.
+    # v2v_adv.h includes alert_cmd.h, which includes alert_logic.h.
+    Path("firmware/common/include/alert_cmd.h"),
+    Path("firmware/common/src/alert_cmd.c"),
+    Path("firmware/common/include/v2v_adv.h"),
+    Path("firmware/common/src/v2v_adv.c"),
 ]
 
 HEADER = (

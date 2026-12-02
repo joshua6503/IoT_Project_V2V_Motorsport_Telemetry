@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:v2v-motorsport-telemetry:payload",
   "title": "V2V Motorsport Telemetry MQTT payloads",
-  "$comment": "Contract v0.4 (2026-12-01): telemetry gains optional odo_m, tps_pct becomes nullable, speed_kmh documented (decisions D1, D2). Every v0.3 payload stays valid.",
+  "$comment": "Contract v0.5 (2026-12-01): telemetry gains optional ble_rx and ble_tx counters (V2V over BLE advertising, ADR-0006). v0.4: optional odo_m, tps_pct nullable, speed_kmh documented (decisions D1, D2). Every v0.3 and v0.4 payload stays valid.",
   "description": "Payloads published on v2v/{node_id}/telemetry, /alert and /status, and commands sent to v2v/{node_id}/cmd or v2v/all/cmd. See interfaces/mqtt-topics.md. Telemetry: only node_id, ts_ms and seq are required; every sensor field is optional.",
   "oneOf": [
     {
@@ -112,6 +112,16 @@
           "type": "number",
           "minimum": 0,
           "description": "Simulated distance travelled in metres since boot; monotonic, never decreases until the node reboots (decisions D1, D2). The dashboard maps it to a track position."
+        },
+        "ble_rx": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "V2V BLE alerts and clears accepted from another node since boot (valid, de-duplicated, applied). Cumulative; resets on reboot (interfaces/ble-adv.md)."
+        },
+        "ble_tx": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "V2V BLE bursts started by this node since boot (one per local alert start or clear). Cumulative; resets on reboot (interfaces/ble-adv.md)."
         },
         "accel_g": {
           "type": "object",

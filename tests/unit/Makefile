@@ -18,8 +18,8 @@ IFACE    := $(ROOT)/interfaces/c
 CFLAGS   += -std=c99 -Wall -Wextra -Werror -pedantic -O0 -g
 CPPFLAGS += -I$(COMMON)/include -I$(IFACE) -I$(UNITY_DIR)/src
 
-SRC_COMMON := $(COMMON)/src/alert_logic.c $(COMMON)/src/alert_pattern.c $(COMMON)/src/fir_filter.c $(COMMON)/src/tlm_json.c $(COMMON)/src/alert_cmd.c $(COMMON)/src/lcd_text.c $(COMMON)/src/speed_model.c
-TESTS      := test_alert_logic test_fir_filter test_tlm_json test_alert_cmd test_lcd_text test_speed_model
+SRC_COMMON := $(COMMON)/src/alert_logic.c $(COMMON)/src/alert_pattern.c $(COMMON)/src/fir_filter.c $(COMMON)/src/tlm_json.c $(COMMON)/src/alert_cmd.c $(COMMON)/src/lcd_text.c $(COMMON)/src/speed_model.c $(COMMON)/src/v2v_adv.c
+TESTS      := test_alert_logic test_fir_filter test_tlm_json test_alert_cmd test_lcd_text test_speed_model test_v2v_adv
 
 .PHONY: all test clean
 all: test

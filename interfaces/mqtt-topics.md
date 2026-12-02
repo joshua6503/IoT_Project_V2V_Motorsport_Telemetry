@@ -2,7 +2,7 @@
 
 Broker: Mosquitto on the Raspberry Pi 5 (see `gateway/pi/`), port 1883, **username/password
 required** (one user per node: `rw612-a`, `esp32-b`; `dashboard` for the dashboard). Payloads are UTF-8 JSON validated by
-[`payload.schema.json`](payload.schema.json). Contract version **v0.4** (2026-12-01).
+[`payload.schema.json`](payload.schema.json). Contract version **v0.5** (2026-12-01).
 
 ```
 v2v/
@@ -90,7 +90,9 @@ A publish outside these rules is dropped by the broker.
   "distance_cm": 250,
   "sensor_ok": 7,
   "speed_kmh": 87.5,
-  "odo_m": 1234.6
+  "odo_m": 1234.6,
+  "ble_rx": 2,
+  "ble_tx": 1
 }
 ```
 
@@ -106,6 +108,8 @@ A publish outside these rules is dropped by the broker.
 | `sensor_ok` | no | uint8 bitmask | bit0 distance, bit1 temperature, bit2 brake (`7` = all valid) |
 | `speed_kmh` | no | number ≥ 0 | simulated speed, km/h (v0.4, decision D1) |
 | `odo_m` | no | number ≥ 0 | simulated distance since boot, metres, monotonic (v0.4, decisions D1/D2) |
+| `ble_rx` | no | uint32 | V2V BLE alerts/clears accepted from another node since boot (v0.5, ADR-0006, `ble-adv.md`) |
+| `ble_tx` | no | uint32 | V2V BLE bursts started by this node since boot (v0.5) |
 | `accel_g` | no | `{x,y,z}` | reserved for later (IMU) |
 
 Unknown fields are rejected by the schema. A consumer must tolerate missing optional fields.

@@ -1,6 +1,6 @@
 # V2V over BLE advertising: implementation plan (F5, ADR-0006)
 
-- **Status:** PROPOSED. Implementation starts only after Joshua approves.
+- **Status:** APPROVED with the decisions of section 9 (2026-12-01). Steps 0 and 1 done; ESP32 and RW612 integration wait for the other sessions' commits (section 9).
 - **Date:** 2026-12-01
 - **Scope of this document:** investigation and plan only. No firmware, no `interfaces/` change was made.
 - **Decisions this plan builds on:** ADR-0006 (advertising broadcast, no GATT), D3, D5 (Wi-Fi and BLE at the same
@@ -269,7 +269,7 @@ The GATT content (UUID base `2b7b0001-...`, Alert and NodeInfo characteristics, 
    | 2 | 2 | Company ID, little-endian. **`0xFFFF` = ASSUMPTION for testing** (below) |
    | 4 | 16 | `v2v_packet_t` exactly as in `v2v_protocol.h` (little-endian) |
 
-   Total 21 bytes of the 31 allowed in a legacy PDU. A flags element (3 bytes) is optional for non-connectable advertising; leave it out (24 bytes would also fit). Receivers accept the element anywhere in the payload (parse with `bt_data_parse` / Arduino `getManufacturerData`), check company ID, length 18 (company ID + packet), `version` major, and `node_id`.
+   Total 20 bytes of the 31 allowed in a legacy PDU. A flags element (3 bytes) is optional for non-connectable advertising; leave it out (23 bytes would also fit). Receivers accept the element anywhere in the payload (parse with `bt_data_parse` / Arduino `getManufacturerData`), check company ID, length 18 (company ID + packet), `version` major, and `node_id`.
 3. **Company ID:** `0xFFFF`. Source check: a Nordic Semiconductor support thread and a second one state that 0xFFFF is reserved for testing and interoperability testing before a company ID is assigned and must not ship in end products ([Nordic DevZone, "advertising manufacturing specific data without company id"](https://devzone.nordicsemi.com/f/nordic-q-a/24449/advertising-manufacturing-specific-data-without-company-id/96257), [Nordic DevZone, "is it mandatory to send the manufacturing id"](https://devzone.nordicsemi.com/f/nordic-q-a/7424/is-it-mandatory-to-send-the-send-the-manufacturing-id-in-the-ble-advertising-packet)). **These are secondary sources; the primary one is the Bluetooth SIG "Assigned Numbers - Company Identifiers" and Core Specification Supplement Part A (the first two octets of Manufacturer Specific Data are a company identifier), which I could not fetch in this investigation.** For a school demo it is acceptable; keep it a single `#define V2V_BLE_COMPANY_ID` so it can change.
 4. **Burst timing (to validate):**
    - Trigger: alert start (`alert_type != NONE`) and alert end (`V2V_FLAG_CLEAR`).
@@ -361,7 +361,7 @@ Steps 0, 1 and 2 (build part) need no board. Steps 2b-8 do (7 of 9). Rough size 
 
 ---
 
-## 8. Open questions for Joshua
+## 8. Open questions for Joshua (all answered, see section 9)
 
 1. **ESP32 partition:** approve switching node B to `huge_app` (3 MB app, no OTA, no change to the NVS used by `Preferences`), or ask for a NimBLE-Arduino measurement first? What is the real flash size of the node B dev kit?
 2. **RW612 base:** keep `wifi_mqtt` and add the BLE components (recommended), or restart from `coex_wifi_edgefast`? Time box for the build integration (R3).
@@ -372,3 +372,35 @@ Steps 0, 1 and 2 (build part) need no board. Steps 2b-8 do (7 of 9). Rough size 
 7. **BLE headers in `board/`** (my reading of golden rule 6), or allow them in `drivers/`?
 8. **Task priorities:** OK to change `configMAX_PRIORITIES` from 5 to 10 and re-map priorities in the RW612 firmware (touches every task)?
 9. **Timing of implementation:** the other sessions are editing the same `main_mp2.c` and `esp32-node.ino`; start after they commit?
+
+---
+
+## 9. Decisions of 2026-12-01 (Joshua) and status
+
+None of these changes ADR-0006, so no new ADR; they are summarised as D6 in `docs/ARQUITECTURA.md` section 6 and dated in `docs/project-notes.md`.
+
+| # | Decision | Effect on this plan |
+|---|---|---|
+| 1 | ESP32: `huge_app` partition approved **if the board has 4 MB flash**. Read it with `esptool flash_id` when Joshua connects node B and report it. Built-in BLE (Bluedroid); NimBLE-Arduino only if built-in fails on size, RAM or coexistence. | Sections 2.2/2.3 stand. Step 5 starts with `flash_id`. |
+| 2 | Node A keeps the `wifi_mqtt` base and adds EdgeFast BLE. **Time box: 3 hours of integration work.** If by then it does not build and advertise/scan with Wi-Fi up, stop and report; fallback is porting our app onto `coex_wifi_edgefast`. | R3 time box fixed. |
+| 3 | Flashing `rw61x_sb_ble_a2.bin` at `0x08540000` by hand, once per board, like the Wi-Fi firmware. Source: `conn_fwloader/readme.txt` steps 2-4 and `coex_wifi_edgefast/example_board_readme.md` ("Flash Binaries"). | Steps go in `firmware/rw612-node/README.md` when step 3 is implemented. |
+| 4 | Company ID `0xFFFF` for the demo, documented as ASSUMPTION (test / internal-use value, official SIG source not consulted). | Stated in `interfaces/ble-adv.md` and in `v2v_protocol.h`. |
+| 5 | Add `V2V_FLAG_CLEAR`. Do not remove `v2v_node_info_t` now. | Done in the header; NodeInfo left, documented as unused. |
+| 6 | BLE stack calls go in `services/` (as lwIP is used in `services/tlm_mqtt.c`). `fsl_*` includes only in `board/`. | **Supersedes the `board/` row of the section 3.1 table**: `services/v2v_ble.c` includes the EdgeFast headers (`<bluetooth/*.h>`); `board/` keeps only what needs `fsl_*` (controller power/reset glue, if any). |
+| 7 | `configMAX_PRIORITIES` 5 -> 10. Keep our relative order (sense > tlm > lcd), give EdgeFast the priorities it expects. | Step 2. |
+| 8 | Random initial `seq` after boot; `configTOTAL_HEAP_SIZE` 160 KiB, then tune with `heap_min`. | Contract rule; step 2. |
+
+### Order of work
+
+- **Done:** step 0 (contract) and step 1 (pure logic).
+- **ESP32 integration (steps 5-6):** after the node B session commits its HC-SR04 timeout fix (watch `git log`).
+- **RW612 integration (steps 2-4):** after the RW612 bench session commits its calibration (the commit that closes OPEN-014).
+- Commit and push after each step that builds clean (explicit paths, conventional message, no attribution lines, `hcsr04.c` out). Joshua is told before every step that needs a board.
+
+### Step status
+
+| Step | Status |
+|---|---|
+| 0 Contract | **Done 2026-12-01.** `interfaces/ble-adv.md` (renamed from `ble-gatt.md`), `v2v_protocol.h` v0.2 (`V2V_FLAG_CLEAR`, `V2V_BLE_*`), MQTT contract v0.5 (`ble_rx`, `ble_tx`, schema), `sync_protocol.py`, ARQUITECTURA D6, ADR-0006 follow-up. |
+| 1 Pure logic | **Done 2026-12-01.** `firmware/common/{include,src}/v2v_adv.*` + `tests/unit/test_v2v_adv.c` (27 tests); all 7 unit test programs pass (zig cc, `-Wall -Wextra -Werror -pedantic`); integration tests 178 passed. Left for the firmware steps, to avoid files other sessions own: the `lcd_text` "source" argument and the `ble_rx`/`ble_tx` fields in `tlm_json`. |
+| 2-8 | Not started. |
