@@ -90,4 +90,37 @@
 /* Hard-brake thresholds (>= 70 %, >= 150 %/s, held 2 s) come from
  * alert_config_default() in firmware/common (ASSUMPTION, OPEN-005). */
 
+/* ------------------------------------------------------------------------- */
+/* Node B sensors, TPS and LCD (F5). Pins: hardware/pinout.md (Node B).        */
+/* ------------------------------------------------------------------------- */
+#define PIN_US_TRIG     18 /* HC-SR04 (Steren ARD-350) TRIG, 3.3 V out, sensor at 5 V (VIN)  */
+#define PIN_US_ECHO     19 /* HC-SR04 ECHO through 2 kohm series / 2.7 kohm to GND (~2.9 V)  */
+#define PIN_DHT          4 /* DHT11 (Steren ARD-360) DATA, 3.3 V; digital only (ADC2 pin)    */
+#define PIN_TPS_POT     34 /* ADC1_CH6, input-only; 3.3 V -> 5.6 k -> 100 k pot -> 2.7 k -> GND */
+#define PIN_I2C_SDA     21 /* LCD backpack (PCF8574T) SDA                                    */
+#define PIN_I2C_SCL     22 /* LCD backpack (PCF8574T) SCL                                    */
+
+/* HC-SR04: one measurement per period, never blocking (echo timed by an ISR). */
+#define US_PERIOD_MS     100u  /* datasheet: measurement cycle > 60 ms (as node A)           */
+#define US_TIMEOUT_US  30000u  /* no echo within this -> invalid (about 5 m, > 4 m max range) */
+#define US_HOLD_MS       500u  /* keep the last good distance this long if a read is discarded */
+
+/* DHT11: own task; the datasheet sampling period is > 2 s (as node A, DEC-006). */
+#define DHT_PERIOD_MS   2500u
+#define DHT_STALE_MS    7500u  /* no good read for this long -> temperature invalid (3 periods) */
+
+/* TPS pot (same scaling as the brake): wiper mV at 0 % and 100 %.                */
+/* Calculated range 0.08-3.13 V; the top may clip near 3.1 V at 12 dB, so MAX     */
+/* stays below it. Both marked ASSUMPTION until swept on the bench.               */
+#define TPS_MV_MIN        120  /* (to calibrate on the bench) wiper mV at 0 %     */
+#define TPS_MV_MAX       3000  /* (to calibrate on the bench) wiper mV at 100 %, below the clip */
+#define TPS_MV_FAULT_LO    40  /* (to calibrate on the bench) below -> wiper open/shorted to GND */
+/* No upper fault limit: the top end clips, so a high reading cannot be told from a valid one. */
+
+/* 16x2 character LCD, Radox 870-408 with PCF8574T backpack (decision D4), same as node A. */
+/* Backpack VCC = 3.3 V (SDA/SCL stay at 3.3 V); LCD pin 2 (VDD) = 5 V from VIN, cut from */
+/* the backpack VCC (hand modification, pending bench check). I2C address: scanned at boot. */
+#define LCD_ENABLE         1   /* 0 = no LCD code or library at all (compiles without it) */
+#define LCD_PERIOD_MS    250u  /* 4 Hz refresh, runs in its own task                      */
+
 #endif /* CONFIG_H */

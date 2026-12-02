@@ -22,6 +22,31 @@ bool io_brake_mv_valid(uint32_t mv);
 /** Linear map of the wiper voltage to 0-100 % (BRAKE_MV_MIN..MAX, clamped). */
 float io_brake_pct_from_mv(uint32_t mv);
 
+/** Averaged TPS wiper voltage in mV (ADC1, calibrated by the core). */
+uint32_t io_read_tps_mv(void);
+
+/** true if the TPS wiper voltage is above the open/shorted-to-GND limit (no upper limit: the top clips). */
+bool io_tps_mv_valid(uint32_t mv);
+
+/** Linear map of the TPS wiper voltage to 0-100 % (TPS_MV_MIN..MAX, clamped). */
+float io_tps_pct_from_mv(uint32_t mv);
+
+/**
+ * HC-SR04 service, non-blocking: call every loop iteration. Every US_PERIOD_MS it reads the result of
+ * the previous measurement (the echo is timed by an ISR) and starts a new one with a 10 us TRIG pulse.
+ * @param[out] dist_cm Last good distance in cm, or -1 when invalid.
+ * @return true when the distance is valid: a good read within the last US_HOLD_MS. A read with no echo,
+ *         out of range (2-400 cm) or disturbed by the DHT11 read is skipped and the last good value is kept.
+ */
+bool io_us_poll(uint32_t now_ms, float *dist_cm);
+
+/** Called by the DHT11 task around a read: its interrupt-off window can delay the echo ISR, so a
+ *  measurement that overlaps it is discarded. Safe from any task. */
+void io_us_disturb(void);
+
+/** Last raw echo width in us (0 = none yet), for the status line. */
+uint32_t io_us_last_echo_us(void);
+
 /** true once per debounced BOOT press (falling edge). */
 bool io_button_pressed(uint32_t now_ms);
 

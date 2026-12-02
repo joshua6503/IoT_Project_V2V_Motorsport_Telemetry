@@ -1,8 +1,9 @@
 /**
  * esp32-node.ino - secondary V2V node B (ESP32 classic, Arduino core).
  *
- * Phase F2: Wi-Fi + MQTT only (no BLE yet, see interfaces/ and ARQUITECTURA §8).
- *  - brake pot  -> brake % -> alert_evaluate() (firmware/common) -> hard_brake alert
+ * Phase F2/F5: Wi-Fi + MQTT only (no BLE yet, see interfaces/ and ARQUITECTURA §8).
+ *  - brake pot, TPS pot, HC-SR04 distance, DHT11 temperature -> alert_evaluate() (firmware/common)
+ *    -> hard_brake / obstacle / overtemp alerts, like node A
  *  - BOOT button -> manual alert (info) + node-local confirmation
  *  - LEDs / buzzer driven by alert_pattern_for() (DEC-004)
  *  - telemetry 5 Hz, alerts QoS 1, status retained + LWT (node_net.cpp)
@@ -13,6 +14,7 @@
 #include <esp_system.h>
 
 #include "config.h"
+#include "node_dht.h"
 #include "node_io.h"
 #include "node_net.h"
 #include "src/alert_logic.h"
@@ -24,7 +26,14 @@ static alert_t     s_alert = {V2V_ALERT_NONE, V2V_SEVERITY_INFO, false};
 
 static float    s_brake_pct  = 0.0f;
 static uint32_t s_brake_mv   = 0;
+static float    s_tps_pct    = 0.0f;
+static uint32_t s_tps_mv     = 0;
+static float    s_dist_cm    = -1.0f; /* < 0: no valid distance */
+static float    s_temp_c     = -127.0f;
+static v2v_alert_type_t s_last_alert_type = V2V_ALERT_NONE; /* last (type, severity) seen, to publish edges */
+static v2v_severity_t   s_last_alert_sev  = V2V_SEVERITY_INFO;
 static uint8_t  s_sensor_ok  = 0;
+static bool     s_tps_valid  = false;
 static uint32_t s_tlm_seq    = 0;
 static uint16_t s_alert_seq  = 0;
 static uint32_t s_tlm_sent   = 0;
@@ -63,6 +72,8 @@ static uint32_t s_next_sensor_ms = 0;
 #ifndef SENSOR_PERIOD_MS
 #define SENSOR_PERIOD_MS 500u /* 2 Hz */
 #endif
+
+#define TLM_JSON_MAX NET_TLM_JSON_MAX /* shared with the publish queue item in node_net.cpp */
 
 static const char *alert_type_str(v2v_alert_type_t t)
 {
@@ -114,40 +125,66 @@ static void raise_alert(v2v_alert_type_t type, v2v_severity_t sev, uint32_t now)
     s_alert_seq++; /* uint16, wraps like v2v_packet_t.seq */
 }
 
-static void sample_brake(uint32_t now)
+/** One sample of every sensor, then the alert evaluation shared with node A (alert_evaluate). */
+static void sample_sensors(uint32_t now)
 {
     s_brake_mv = io_read_brake_mv();
-    bool valid = io_brake_mv_valid(s_brake_mv);
-    s_brake_pct = valid ? io_brake_pct_from_mv(s_brake_mv) : 0.0f;
-    s_sensor_ok = valid ? ALERT_SENSOR_BRAKE : 0u;
+    bool brake_ok = io_brake_mv_valid(s_brake_mv);
+    s_brake_pct   = brake_ok ? io_brake_pct_from_mv(s_brake_mv) : 0.0f;
 
-    /* Node B has no distance/temperature sensor: those bits stay clear, so no
-     * OBSTACLE/OVERTEMP can fire; only the brake sensor decides sensor_fault. */
+    s_tps_mv    = io_read_tps_mv();
+    bool tps_ok = io_tps_mv_valid(s_tps_mv);
+    s_tps_pct   = tps_ok ? io_tps_pct_from_mv(s_tps_mv) : 0.0f;
+
+    bool dist_ok = io_us_poll(now, &s_dist_cm); /* last good distance, never blocks */
+    bool temp_ok = dht_get(now, &s_temp_c);     /* value of the DHT11 task */
+
+    s_sensor_ok = (brake_ok ? ALERT_SENSOR_BRAKE : 0u) | (dist_ok ? ALERT_SENSOR_DIST : 0u) |
+                  (temp_ok ? ALERT_SENSOR_TEMP : 0u);
+    s_tps_valid = tps_ok;
+
     telemetry_t t = {};
     t.ts_ms       = now;
-    t.distance_cm = -1.0f;
+    t.distance_cm = dist_ok ? s_dist_cm : -1.0f;
+    t.temp_c      = temp_ok ? s_temp_c : 0.0f;
     t.brake_pct   = s_brake_pct;
+    t.tps_pct     = s_tps_pct;
     t.sensor_ok   = s_sensor_ok;
 
-    v2v_alert_type_t prev = s_alert.type;
+    /* sensor_fault comes from alert_evaluate(): any of DIST/TEMP/BRAKE missing from sensor_ok. */
     alert_evaluate(&s_alert_ctx, &t, &s_alert);
-    s_alert.sensor_fault = (s_sensor_ok & ALERT_SENSOR_BRAKE) == 0u;
 
-    if ((s_alert.type == V2V_ALERT_HARD_BRAKE) && (prev != V2V_ALERT_HARD_BRAKE))
+    /* Publish every new alert (type or severity changed), like node A: obstacle and overtemp too. */
+    if ((s_alert.type != V2V_ALERT_NONE) &&
+        ((s_alert.type != s_last_alert_type) || (s_alert.severity != s_last_alert_sev)))
     {
-        raise_alert(V2V_ALERT_HARD_BRAKE, s_alert.severity, now);
+        raise_alert(s_alert.type, s_alert.severity, now);
     }
+    s_last_alert_type = s_alert.type;
+    s_last_alert_sev  = s_alert.severity;
+}
+
+/** Append `,"key":<value>` (one decimal) or `,"key":null` to @p b; returns the new length. */
+static size_t json_opt(char *b, size_t cap, size_t len, const char *key, bool valid, float v)
+{
+    int n = valid ? snprintf(b + len, cap - len, ",\"%s\":%.1f", key, (double)v)
+                  : snprintf(b + len, cap - len, ",\"%s\":null", key);
+    return ((n > 0) && ((size_t)n < cap - len)) ? len + (size_t)n : len;
 }
 
 static void publish_telemetry(uint32_t now)
 {
-    char json[160];
-    int  n = snprintf(json, sizeof(json),
-                     "{\"node_id\":\"%s\",\"ts_ms\":%lu,\"seq\":%lu,\"brake_pct\":%.1f,\"sensor_ok\":%u}",
-                     NODE_ID_STR, (unsigned long)now, (unsigned long)s_tlm_seq,
-                     (double)s_brake_pct, (unsigned)s_sensor_ok);
+    char   json[TLM_JSON_MAX];
+    size_t len = (size_t)snprintf(json, sizeof(json),
+                                  "{\"node_id\":\"%s\",\"ts_ms\":%lu,\"seq\":%lu,\"brake_pct\":%.1f",
+                                  NODE_ID_STR, (unsigned long)now, (unsigned long)s_tlm_seq, (double)s_brake_pct);
+    len = json_opt(json, sizeof(json), len, "tps_pct", s_tps_valid, s_tps_pct);
+    len = json_opt(json, sizeof(json), len, "temp_c", (s_sensor_ok & ALERT_SENSOR_TEMP) != 0u, s_temp_c);
+    len = json_opt(json, sizeof(json), len, "distance_cm", (s_sensor_ok & ALERT_SENSOR_DIST) != 0u, s_dist_cm);
+    int n = snprintf(json + len, sizeof(json) - len, ",\"sensor_ok\":%u}", (unsigned)s_sensor_ok);
+    len   = ((n > 0) && ((size_t)n < sizeof(json) - len)) ? len + (size_t)n : len;
     s_tlm_seq++; /* counts every sample, so a gap on the broker means loss */
-    if (net_publish_telemetry(json, n))
+    if (net_publish_telemetry(json, (int)len))
     {
         s_tlm_sent++;
     }
@@ -193,6 +230,7 @@ void setup()
                   s_reset_reason, s_prev_rst, s_wd_reason);
 
     io_init();
+    dht_init();
 #if defined(BUZZER_SELFTEST) && BUZZER_SELFTEST
     io_buzzer_selftest();
 #endif
@@ -214,7 +252,7 @@ void loop()
 
     if (due(now, &s_next_brake_ms, BRAKE_SAMPLE_MS))
     {
-        sample_brake(now);
+        sample_sensors(now);
     }
 
     if (io_button_pressed(now))
@@ -262,9 +300,10 @@ void loop()
     {
         char diag[128];
         net_diag_str(diag, sizeof(diag));
-        Serial.printf("[st] wifi=%d mqtt=%d brake=%.1f%% (%lu mV) sensor_ok=%u alert=%s remote=%d tlm sent=%lu drop=%lu boots=%lu rst=%s prev=%s wd=\"%s\" %s\n",
+        Serial.printf("[st] wifi=%d mqtt=%d brake=%.1f%% (%lu mV) tps=%.1f%% (%lu mV) dist=%.1f cm (echo %lu us) temp=%.1f C sensor_ok=%u alert=%s remote=%d tlm sent=%lu drop=%lu boots=%lu rst=%s prev=%s wd=\"%s\" %s\n",
                       (int)net_wifi_connected(), (int)net_mqtt_connected(), (double)s_brake_pct,
-                      (unsigned long)s_brake_mv, (unsigned)s_sensor_ok, alert_type_str(s_alert.type),
+                      (unsigned long)s_brake_mv, (double)s_tps_pct, (unsigned long)s_tps_mv, (double)s_dist_cm,
+                      (unsigned long)io_us_last_echo_us(), (double)s_temp_c, (unsigned)s_sensor_ok, alert_type_str(s_alert.type),
                       (int)io_remote_active(now), (unsigned long)s_tlm_sent, (unsigned long)s_tlm_drop, (unsigned long)s_boot_count,
                       s_reset_reason, s_prev_rst, s_wd_reason, diag);
     }

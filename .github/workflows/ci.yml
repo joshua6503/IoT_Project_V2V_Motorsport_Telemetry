@@ -34,6 +34,9 @@ jobs:
         run: |
           arduino-cli core update-index --additional-urls "$ESP32_INDEX"
           arduino-cli core install esp32:esp32 --additional-urls "$ESP32_INDEX"
+      - name: Install libraries
+        run: |
+          arduino-cli lib install "DHT sensor library@1.4.7" "Adafruit Unified Sensor@1.1.15" "hd44780@1.3.2"
       - name: Sync protocol header (fails if the committed copy is stale)
         run: |
           python tools/sync_protocol.py

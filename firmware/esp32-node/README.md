@@ -32,6 +32,10 @@ esp32-node/
 | LED green / yellow / red | 25 / 26 / 27 (220 Ω each to GND) |
 | Buzzer (**passive**) through NPN 2N2222A | 33 → 1 kΩ → base; buzzer VIN→collector; emitter GND; flyback diode across the buzzer, cathode to +5 V |
 | Manual alert | 0 (on-board BOOT button) |
+| HC-SR04 (Steren ARD-350) TRIG / ECHO | 18 / 19 (ECHO through 2 kΩ series, 2.7 kΩ to GND; sensor at 5 V from VIN) |
+| DHT11 (Steren ARD-360) DATA | 4 (digital only) |
+| TPS pot wiper (ADC1_CH6, input-only) | 34 (3.3 V → 5.6 kΩ → 100 kΩ pot → 2.7 kΩ → GND) |
+| I2C SDA / SCL (LCD backpack) | 21 / 22 |
 
 Brake pot: 3.3 V → 5.6 kΩ → 50 kΩ pot → 2.7 kΩ → GND, wiper to GPIO32, no capacitor (100 nF
 wiper→GND optional, not fitted); calculated wiper range 0.15–2.98 V, measured 169–3019 mV on the bench (2026-11-23). The series resistors make a shorted/open wiper detectable.
@@ -53,6 +57,19 @@ to run it at boot, blocking on purpose: `1` sweep 1–5 kHz in 500 Hz steps then
 
 Brake calibration (`BRAKE_MV_MIN/MAX` = 170 / 3010 mV, fault window 80–3090 mV) was measured on the
 bench on 2026-11-23 and is no longer an ASSUMPTION.
+
+## Sensors (F5, all pins PROPOSED until the bench check)
+
+- **HC-SR04**: a CHANGE interrupt on ECHO times the pulse; `loop()` only fires the 10 µs TRIG every
+  `US_PERIOD_MS` (100 ms) and reads the result later, so it never waits for the echo. No echo, or a
+  value outside 2–400 cm, keeps the last good distance for `US_HOLD_MS` and then marks the distance invalid.
+- **DHT11**: own task, one read every `DHT_PERIOD_MS` (2.5 s, datasheet > 2 s). Library: Adafruit
+  "DHT sensor library" (maintained; it disables interrupts only for the ~4 ms bit-banged part).
+  A read that overlaps an ultrasonic measurement discards that measurement (`io_us_disturb()`).
+- **TPS**: ADC1 GPIO34, scaled like the brake with `TPS_MV_MIN/MAX` (**to calibrate on the bench**; MAX
+  stays below the ~3.1 V clip). No upper fault limit: the top end clips.
+- Distance and temperature feed `alert_evaluate()`, so `obstacle` and `overtemp` alerts work like on node A
+  and every new alert (type or severity change) is published.
 
 ## Behaviour
 
@@ -191,6 +208,10 @@ Arduino IDE only compiles files **inside the sketch folder** (including `src/`).
 **Never edit `src/v2v_protocol.h` by hand.**
 
 ## Build
+
+Libraries (Library Manager, or `arduino-cli lib install`): **DHT sensor library** 1.4.7 and
+**Adafruit Unified Sensor** 1.1.15 (Adafruit), **hd44780** 1.3.2 (Bill Perry, only with `LCD_ENABLE 1`).
+CI installs the same versions.
 
 1. Arduino IDE → Boards Manager → install **esp32 by Espressif Systems**.
    Version 3.3.8. Board: *ESP32 Dev Module* (`esp32:esp32:esp32`). Exact dev-kit model: TBD (`hardware/bom.md`).

@@ -2,6 +2,8 @@
  * node_io.cpp - see node_io.h.
  */
 #include <Arduino.h>
+#include <driver/gpio.h>
+#include <esp_timer.h>
 
 #include "config.h"
 #include "node_io.h"
@@ -16,6 +18,42 @@
 #ifndef BUZZER_SELFTEST
 #define BUZZER_SELFTEST 0
 #endif
+
+/* Defaults so an older config.h still builds; the real values live in config.h. */
+#ifndef PIN_US_TRIG
+#define PIN_US_TRIG 18
+#endif
+#ifndef PIN_US_ECHO
+#define PIN_US_ECHO 19
+#endif
+#ifndef PIN_TPS_POT
+#define PIN_TPS_POT 34
+#endif
+#ifndef US_PERIOD_MS
+#define US_PERIOD_MS 100u
+#endif
+#ifndef US_TIMEOUT_US
+#define US_TIMEOUT_US 30000u
+#endif
+#ifndef US_HOLD_MS
+#define US_HOLD_MS 500u
+#endif
+#ifndef TPS_MV_MIN
+#define TPS_MV_MIN 120
+#endif
+#ifndef TPS_MV_MAX
+#define TPS_MV_MAX 3000
+#endif
+#ifndef TPS_MV_FAULT_LO
+#define TPS_MV_FAULT_LO 40
+#endif
+
+/* HC-SR04 datasheet: distance = echo width / 58 (cm); range 2-400 cm. */
+#define US_US_PER_CM  58u
+#define US_MIN_ECHO_US 116u   /* 2 cm   */
+#define US_MAX_ECHO_US 23200u /* 400 cm */
+
+static void IRAM_ATTR us_echo_isr(void);
 
 static uint32_t s_feedback_start_ms = 0;
 static bool     s_feedback_active   = false;
@@ -65,6 +103,123 @@ void io_init(void)
     /* 12 dB attenuation (ADC_11db is the Arduino alias of ADC_ATTEN_DB_12). The
      * usable full-scale (about 3.1 V) is an ASSUMPTION, not sourced: verify on the bench. */
     analogSetPinAttenuation(PIN_BRAKE_POT, ADC_11db);
+    analogSetPinAttenuation(PIN_TPS_POT, ADC_11db); /* same assumption; the TPS top end may clip near 3.1 V */
+
+    pinMode(PIN_US_TRIG, OUTPUT);
+    digitalWrite(PIN_US_TRIG, LOW);
+    pinMode(PIN_US_ECHO, INPUT);
+    attachInterrupt(digitalPinToInterrupt(PIN_US_ECHO), us_echo_isr, CHANGE);
+}
+
+uint32_t io_read_tps_mv(void)
+{
+    uint32_t sum = 0;
+    for (int i = 0; i < BRAKE_AVG_SAMPLES; i++)
+    {
+        sum += analogReadMilliVolts(PIN_TPS_POT);
+    }
+    return sum / BRAKE_AVG_SAMPLES;
+}
+
+bool io_tps_mv_valid(uint32_t mv)
+{
+    return mv >= (uint32_t)TPS_MV_FAULT_LO;
+}
+
+float io_tps_pct_from_mv(uint32_t mv)
+{
+    float pct = ((float)mv - (float)TPS_MV_MIN) * 100.0f / (float)(TPS_MV_MAX - TPS_MV_MIN);
+    if (pct < 0.0f)
+    {
+        pct = 0.0f;
+    }
+    if (pct > 100.0f)
+    {
+        pct = 100.0f;
+    }
+    return pct;
+}
+
+/* ---- HC-SR04 ------------------------------------------------------------------------------------
+ * The echo is timed by a CHANGE interrupt, so loop() only starts a measurement (10 us TRIG pulse)
+ * and later reads the result: it never waits for the echo (pulseIn would block up to 30 ms). */
+static volatile uint32_t s_us_rise_us  = 0;
+static volatile uint32_t s_us_width_us = 0;
+static volatile bool     s_us_done     = false;
+static volatile bool     s_us_disturbed = false;
+
+static void IRAM_ATTR us_echo_isr(void)
+{
+    uint32_t t = (uint32_t)esp_timer_get_time();
+    if (gpio_get_level((gpio_num_t)PIN_US_ECHO) != 0)
+    {
+        s_us_rise_us = t;
+    }
+    else if (s_us_rise_us != 0u)
+    {
+        s_us_width_us = t - s_us_rise_us;
+        s_us_rise_us  = 0u;
+        s_us_done     = true;
+    }
+}
+
+static bool     s_us_inflight   = false;
+static uint32_t s_us_trig_us    = 0;
+static uint32_t s_us_next_ms    = 0;
+static uint32_t s_us_good_ms    = 0;
+static bool     s_us_have_good  = false;
+static float    s_us_dist_cm    = -1.0f;
+static uint32_t s_us_last_echo  = 0;
+
+void io_us_disturb(void)
+{
+    s_us_disturbed = true;
+}
+
+uint32_t io_us_last_echo_us(void)
+{
+    return s_us_last_echo;
+}
+
+bool io_us_poll(uint32_t now_ms, float *dist_cm)
+{
+    if (s_us_inflight)
+    {
+        if (s_us_done)
+        {
+            s_us_inflight = false;
+            uint32_t w    = s_us_width_us;
+            s_us_last_echo = w;
+            if (!s_us_disturbed && (w >= US_MIN_ECHO_US) && (w <= US_MAX_ECHO_US))
+            {
+                s_us_dist_cm   = (float)w / (float)US_US_PER_CM;
+                s_us_good_ms   = now_ms;
+                s_us_have_good = true;
+            }
+        }
+        else if ((uint32_t)((uint32_t)esp_timer_get_time() - s_us_trig_us) >= US_TIMEOUT_US)
+        {
+            s_us_inflight  = false; /* no echo: skip, the hold time decides when it becomes invalid */
+            s_us_last_echo = 0;
+        }
+    }
+
+    if (!s_us_inflight && ((int32_t)(now_ms - s_us_next_ms) >= 0))
+    {
+        s_us_next_ms = now_ms + US_PERIOD_MS;
+        s_us_done      = false;
+        s_us_rise_us   = 0u;
+        s_us_disturbed = false;
+        s_us_trig_us   = (uint32_t)esp_timer_get_time();
+        digitalWrite(PIN_US_TRIG, HIGH);
+        delayMicroseconds(10); /* the only wait: the 10 us trigger pulse */
+        digitalWrite(PIN_US_TRIG, LOW);
+        s_us_inflight = true;
+    }
+
+    bool valid = s_us_have_good && ((uint32_t)(now_ms - s_us_good_ms) <= US_HOLD_MS);
+    *dist_cm   = valid ? s_us_dist_cm : -1.0f;
+    return valid;
 }
 
 uint32_t io_read_brake_mv(void)

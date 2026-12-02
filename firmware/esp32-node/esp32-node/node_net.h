@@ -14,6 +14,9 @@
 
 #include "src/v2v_protocol.h"
 
+/** Largest telemetry JSON (and per-variable text) the publish queue carries, bytes incl. NUL. */
+#define NET_TLM_JSON_MAX 256u
+
 /** Longest node_id / origin / source_node string, pattern ^[a-z0-9-]{1,32}$ (+ NUL). */
 #define NET_ID_MAX 33u
 

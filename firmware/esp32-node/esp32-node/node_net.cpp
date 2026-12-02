@@ -42,7 +42,7 @@
 #define TLM_NOPUB_MS    60000u /* Wi-Fi up but no telemetry accepted by the client this long -> restart */
 typedef struct
 {
-    char json[160];
+    char json[NET_TLM_JSON_MAX];
     int  len;
     bool sensor; /* true: per-variable topic v2v/<node>/sensor/brake_pct (plain text) */
 } tlm_item_t;
