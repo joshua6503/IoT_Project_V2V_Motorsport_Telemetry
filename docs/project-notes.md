@@ -4,6 +4,11 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
 ## 2026-12-01
 
+- Architect's follow-up on the LCD and dashboards: ARQUITECTURA D4 row records the LCD power as verified on the bench
+  (backpack VCC 3.3 V, LCD pin 2 VDD 5 V cut from it, GND common); I2C to the LCD is not yet bench-tested on either node,
+  so node B SDA/SCL (GPIO21/22) stay PROPOSED until the node B bench shows text on the LCD. BOM #35 unit is in place.
+  Per Joshua's 2026-12-01 decision, CLAUDE.md, the D2 and DEC-015 rows and the components table now say the Python
+  dashboard is the one presented at NXP; Node-RED stays in the repo as is, not updated for F5 and not presented.
 - Joshua's decision: the Python dashboard (`dashboard/python/`) is the one presented at NXP. The Node-RED dashboard
   (`dashboard/node-red/`) stays as it is and is not updated for F5.
 - Dashboard track view (decision D2, commits 74b4e27, a3e0907): each node is placed on a drawn circuit from its `odo_m`,

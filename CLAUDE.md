@@ -12,8 +12,9 @@ the receiver drives an actuator (LED/shift light, buzzer, haptic, relay).
 - Node A: NXP FRDM-RW612, MCUXpresso IDE + SDK. Main node.
 - Node B: ESP32 classic, Arduino IDE. Test/support node.
 - Gateway: Raspberry Pi 5 with Mosquitto and two network modes, home/pit (`gateway/pi/`, phase F1).
-  Dashboard: MP2 uses a simple Python dashboard (`dashboard/python/`, DEC-015); Node-RED
-  (`dashboard/node-red/`) is kept for the NXP presentation. Both run on the team laptop.
+  Dashboard: the Python dashboard (`dashboard/python/`, DEC-015) runs on the team laptop and is the one
+  presented at NXP (Joshua's decision, 2026-12-01). Node-RED (`dashboard/node-red/`) is kept in the repo as it
+  is: not updated for F5 and not presented.
   `gateway/docker-compose.yml` remains for local development on a laptop.
 - Team: Joshua A. Chávez Montero, Mario A. Mireles González, Kevin Rincones Partida, Jair Santana Renteria.
 - Environment: Windows + PowerShell. Give PowerShell commands, not bash.
@@ -67,8 +68,8 @@ Each phase follows: **prompt → plan → OK → implement → report → bench 
 | `firmware/rw612-node/{app,services,drivers,board}` | RW612 layers (ADR-0005) |
 | `firmware/esp32-node/esp32-node/` | Arduino sketch folder |
 | `gateway/` | docker-compose, mosquitto.conf |
-| `dashboard/python/dashboard.py` | MP2 dashboard (Tkinter + paho-mqtt), sends `cmd` |
-| `dashboard/node-red/flows.json` | exported Node-RED flows (NXP presentation) |
+| `dashboard/python/dashboard.py` | dashboard (Tkinter + paho-mqtt), sends `cmd`; the one presented at NXP |
+| `dashboard/node-red/flows.json` | exported Node-RED flows (kept as is, not updated for F5, not presented; decision 2026-12-01) |
 | `tools/` | `sync_protocol.py`, `node-simulator/` |
 | `tests/` | `unit/` (Unity, `make -C tests/unit`), `integration/` (pytest), `hil/` |
 | `hardware/` | `pinout.md`, `bom.md` (TBD) |
