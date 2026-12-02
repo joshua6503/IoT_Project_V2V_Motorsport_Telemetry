@@ -124,4 +124,14 @@
 #define LCD_ENABLE         1   /* 0 = no LCD code or library at all (compiles without it) */
 #define LCD_PERIOD_MS    250u  /* 4 Hz refresh, runs in its own task                      */
 
+/* ------------------------------------------------------------------------- */
+/* V2V over BLE advertising (interfaces/ble-adv.md, ADR-0006, node_ble.cpp)   */
+/* ------------------------------------------------------------------------- */
+/* 0 = no BLE code and no BLE library (the image does not grow). 1 = broadcast local alerts and scan for the */
+/* other node's. The built-in BLE adds about 726 KB of flash (measured 2026-12-01): 1 needs the huge_app    */
+/* partition (3 MB app) on a board with 4 MB flash, otherwise the build fails with "text section exceeds".  */
+#define BLE_ENABLE 0
+/* Optional overrides (defaults come from v2v_protocol.h, all target, to validate):                         */
+/* BLE_BURST_MS, BLE_ADV_MIN_UNITS / BLE_ADV_MAX_UNITS (0.625 ms units), BLE_SCAN_INTERVAL_MS, BLE_SCAN_WINDOW_MS */
+
 #endif /* CONFIG_H */
