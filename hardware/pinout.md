@@ -64,8 +64,8 @@ outputs, no flash pins (GPIO6-11), no input-only pins as outputs.
 | Ultrasonic ECHO (same sensor) — **PROPOSED (pending bench check)** | input | GPIO19 | 5 V → 2 kΩ (series) / 2.7 kΩ (to GND) divider ≈ 2.9 V (calc.) | same as GPIO18 |
 | Temperature/humidity (DHT11, Steren ARD-360) DATA — **PROPOSED (pending bench check)** | bidirectional | GPIO4 | 3.3 V; 10 kΩ pull-up to 3.3 V only if the bare sensor is used (module: none) | digital use only, not strapping [ESP32 Datasheet v5.3 §3 Table 3-1]; GPIO4 is an ADC2 pin, not used for analog (rule above) [ESP-IDF GPIO Summary note "ADC2 pins cannot be used when Wi-Fi is used"] |
 | TPS pot wiper (speed simulation) — **PROPOSED (pending bench check)** | analog | GPIO34 (ADC1_CH6) | 0.08–3.13 V calc. (3.3 V → 5.6 kΩ / 100 kΩ pot / 2.7 kΩ → GND) | [ESP-IDF GPIO Summary note "GPI"]: GPIO34 is input-only, used as input; ADC1 channel (standard ESP32 naming, "GPIO34 / ADC1_CH6" row not quoted) |
-| OLED SDA (second unit, not yet purchased) — **PROPOSED (pending bench check)** | I2C data | GPIO21 | 3.3 V | ordinary GPIO, not strapping/flash/input-only [ESP32 Datasheet v5.3 §3 Table 3-1]; I2C default pins of the Arduino ESP32 core (not quoted) |
-| OLED SCL (second unit, not yet purchased) — **PROPOSED (pending bench check)** | I2C clock | GPIO22 | 3.3 V | same as GPIO21 |
+| LCD SDA (16x2 LCD, PCF8574T backpack, decision D4) — **PROPOSED (pending bench check)** | I2C data | GPIO21 | 3.3 V (backpack VCC = 3.3 V, so the bus stays at 3.3 V) | ordinary GPIO, not strapping/flash/input-only [ESP32 Datasheet v5.3 §3 Table 3-1]; I2C default pins of the Arduino ESP32 core (not quoted) |
+| LCD SCL (same backpack; address 0x27 ASSUMPTION, the firmware scans the bus at boot) — **PROPOSED (pending bench check)** | I2C clock | GPIO22 | 3.3 V | same as GPIO21 |
 
 TPS pot node B: 100 kΩ; its top end (≈3.13 V) is slightly above the ~3.1 V full-scale assumed at
 12 dB attenuation, so ASSUMPTION: top ~30 mV may clip; the firmware calibration will set RAW_MAX
@@ -83,7 +83,13 @@ Pot: 50 kΩ (Joshua has 50 kΩ and 100 kΩ); 50 kΩ keeps the source impedance l
 12 dB attenuation full-scale (~3.1 V) is an ASSUMPTION: the ESP-IDF ADC page defers the exact
 range to the datasheet, which was not read for that table. `BRAKE_MV_MIN/MAX` (170 / 3010 mV) were measured on the bench on 2026-11-23 (pot swept end to end: 169–3019 mV), no longer ASSUMPTION; the fault window is 80–3090 mV.
 
-**Power:** USB 5 V (VIN) for the buzzer and the ultrasonic sensor, 3.3 V for the pots, DHT11 and
-OLED, common GND.
+**LCD power (node B, pendiente de verificar en banco):** Radox 870-408 16x2 (HD44780) with the PCF8574T
+backpack, the same display as node A (decision D4, node B no longer uses an OLED).
+Backpack VCC = 3.3 V (so SDA/SCL stay at 3.3 V, the ESP32 GPIOs are not 5 V tolerant); LCD pin 2 (VDD) = 5 V
+(VIN), cut from the backpack VCC (hand modification, Joshua); GND common. The firmware scans the I2C bus at
+boot and uses the PCF8574 that answers. First bench step: measure SDA and SCL idle voltage, it must read ~3.3 V.
+
+**Power:** USB 5 V (VIN) for the buzzer, the ultrasonic sensor and the LCD's own VDD (pin 2); 3.3 V for
+the pots, DHT11 and the LCD backpack VCC; common GND.
 
 Mirror ESP32 assignments in `firmware/esp32-node/esp32-node/config.example.h`.

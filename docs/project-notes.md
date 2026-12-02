@@ -4,6 +4,12 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
 ## 2026-12-01
 
+- Node B (esp32-b) firmware F5, not yet bench-tested: HC-SR04 (echo ISR, non-blocking), DHT11 (own task,
+  Adafruit library), TPS pot on GPIO34, `speed_model`, v0.4 telemetry fields and the five sensor topics at 2 Hz;
+  distance and temperature feed `alert_evaluate()`. Node B now also uses the 16x2 LCD + PCF8574T (hd44780 library,
+  `lcd_text` shared with node A, `LCD_ENABLE`), so the OLED is dropped there too. D4 row, `hardware/` and the ESP32
+  connection diagram updated. LCD power (pendiente de verificar en banco): backpack VCC 3.3 V, LCD pin 2 (VDD) cut
+  from it and fed 5 V from VIN, so SDA/SCL stay at 3.3 V. TPS mV limits are (to calibrate on the bench).
 - Node A display changed (Joshua): 16x2 character LCD Radox 870-408 (HD44780-type) with a PCF8574T I2C backpack
   replaces the SSD1306 OLED, same FC2 bus (J2-18 / J2-20); backpack powered at 3.3 V first. D4 row updated.
 - Node A code (not yet bench-tested): TPS pot on A0 read every pot slot, ADC channel `kADC_CH0` = ASSUMPTION

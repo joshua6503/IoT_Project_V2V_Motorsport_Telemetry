@@ -38,7 +38,7 @@
 
 | # | Item | Model / part number | Qty | Interface | Supply | Milestone | Status | Datasheet / link |
 |---|---|---|---|---|---|---|---|---|
-| 27 | OLED display 0.96" 128x64 (node A no longer uses it: replaced by #34, Joshua 2026-12-01) | SSD1306, module labeled GME12864 | 2 (1 for node A, 1 for node B) | I2C: node A FC2 (J2-18 / J2-20), node B GPIO21 / GPIO22 (proposed) | 3.3 V | new phase | 1 bought, 1 pending | SSD1306 datasheet (address TBD, bus scan) |
+| 27 | OLED display 0.96" 128x64 (no node uses it any more: node A replaced by #34 and node B by #35, Joshua 2026-12-01) | SSD1306, module labeled GME12864 | 0 needed (1 bought, unused) | — | — | superseded | 1 bought | SSD1306 datasheet |
 | 28 | Ultrasonic distance sensor, node B | HC-SR04 compatible (Steren ARD-350), second unit | 1 | GPIO18 TRIG, GPIO19 ECHO via divider (#31), proposed | 5 V (VIN) | new phase | available | same as #13 |
 | 29 | Temperature/humidity sensor, node B | DHT11 (Steren ARD-360), second unit | 1 | GPIO4 single-wire, proposed | 3.3 V | new phase | available | same as #14 |
 | 30 | Potentiometer — TPS simulator, node B | 100 kΩ | 1 | ADC1, GPIO34 (ADC1_CH6), via divider (#32), proposed | 3.3 V | new phase | available | — |
@@ -46,3 +46,4 @@
 | 32 | Resistors 5.6 kΩ (top) + 2.7 kΩ (bottom), node B | — | 1 + 1 | TPS divider, 3.3 V → 5.6 kΩ / pot / 2.7 kΩ, 0.08–3.13 V calc. | — | new phase | check stock | — |
 | 33 | Resistor 10 kΩ (optional), node B | — | 1 | DHT11 pull-up to 3.3 V, only for a bare sensor | — | new phase | check stock | DHT11 datasheet p.3 |
 | 34 | Character LCD 16x2, node A | Radox 870-408 (HD44780-type) with PCF8574T I2C backpack (GND, VCC, SDA, SCL) | 1 | I2C: FC2 (J2-18 SDA / J2-20 SCL), address TBD (0x27 ASSUMPTION, bus scan) | 3.3 V first (Joshua); contrast at 3.3 V not verified | new phase | available | Hitachi HD44780U ADE-207-272(Z) Rev. 0.0; NXP PCF8574 data sheet Rev. 5 |
+| 35 | Character LCD 16x2, node B (same display as node A, decision D4) | Radox 870-408 (HD44780-type) with PCF8574T I2C backpack (GND, VCC, SDA, SCL) | 1 | I2C: GPIO21 SDA / GPIO22 SCL (proposed), address TBD (0x27 ASSUMPTION, the firmware scans the bus) | Backpack VCC = 3.3 V (SDA/SCL stay at 3.3 V); LCD pin 2 (VDD) = 5 V from VIN, cut from the backpack VCC (hand modification); GND common. **Pendiente de verificar en banco** | new phase | pending (second unit) | Hitachi HD44780U ADE-207-272(Z) Rev. 0.0; NXP PCF8574 data sheet Rev. 5 |

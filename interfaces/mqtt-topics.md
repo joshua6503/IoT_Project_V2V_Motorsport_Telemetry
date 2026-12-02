@@ -58,7 +58,7 @@ remains the source of `seq` and `sensor_ok`.
 | Node | Publishes |
 |---|---|
 | `rw612-a` | `brake_pct`, `temp_c`, `distance_cm`, `tps_pct`, `speed_kmh` |
-| `esp32-b` | `brake_pct` only today; `tps_pct` and `speed_kmh` when its firmware adopts the speed model |
+| `esp32-b` | `brake_pct`, `temp_c`, `distance_cm`, `tps_pct`, `speed_kmh` (its firmware adopted the speed model and its own sensors, F5) |
 
 `odo_m` has no per-variable topic: it travels only in the JSON `telemetry` message. The existing ACL
 pattern `pattern write v2v/%u/sensor/#` (`gateway/pi/acl`) already covers the two new topics.

@@ -3,7 +3,7 @@
 | Archivo | Qué muestra |
 |---|---|
 | `rw612_conexiones.png/.svg` | Cableado del nodo A (FRDM-RW612), valores de `hardware/pinout.md` (DEC-005, DEC-011) |
-| `esp32_conexiones.png/.svg` | Cableado del nodo B (ESP32 DevKitC): pot de freno en GPIO32, LEDs 25/26/27, buzzer pasivo en GPIO33; propuesto: ultrasónico GPIO18/19, DHT11 GPIO4, pot TPS GPIO34, OLED GPIO21/22 (pendiente) |
+| `esp32_conexiones.png/.svg` | Cableado del nodo B (ESP32 DevKitC): pot de freno en GPIO32, LEDs 25/26/27, buzzer pasivo en GPIO33; propuesto: ultrasónico GPIO18/19, DHT11 GPIO4, pot TPS GPIO34, LCD 16x2 + PCF8574T en GPIO21/22 (pendiente de verificar en banco) |
 | `sistema_mp2.png/.svg` | Arquitectura MP2: nodos → Wi-Fi → Raspberry Pi 5 (Mosquitto) → dashboard Node-RED; BLE V2V como fase F5 |
 | `flujo_mqtt.png/.svg` | Topics `v2v/{node_id}/telemetry|alert|status` con QoS, retain y LWT |
 

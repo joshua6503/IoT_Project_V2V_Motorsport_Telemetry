@@ -94,20 +94,23 @@ for a,t in [('vcc','3V3'),('data','DHT')]:
     d.add(elm.Line().at(getattr(dh,a)).left(1)); d.add(elm.Dot(open=True)); d.add(elm.Label().label(t, loc='left'))
 d.add(elm.Line().at(dh.gnd).left(0.5)); d.add(elm.Ground())
 d.add(elm.Label().at((sx+5.2, dy-1)).label('Sensor sin módulo:\npull-up 10 kΩ\nDATA → 3V3', halign='left', fontsize=9))
-# OLED (second unit, not bought yet): dashed
+# LCD 16x2 + PCF8574T backpack (decision D4, same display as node A): dashed, pending bench check
 oy = dy - 6.5
-ol = elm.Ic(pins=[elm.IcPin(name='VCC', anchorname='vcc', side='left', slot='4/4'),elm.IcPin(name='GND', anchorname='gnd', side='left', slot='3/4'),
-                  elm.IcPin(name='SCL', anchorname='scl', side='left', slot='2/4'),elm.IcPin(name='SDA', anchorname='sda', side='left', slot='1/4')],
-            size=(3.2,4), pinspacing=1.0).theta(0).at((sx, oy)).anchor('vcc').linestyle('--')
+ol = elm.Ic(pins=[elm.IcPin(name='VCC', anchorname='vcc', side='left', slot='5/5'),elm.IcPin(name='GND', anchorname='gnd', side='left', slot='4/5'),
+                  elm.IcPin(name='SCL', anchorname='scl', side='left', slot='3/5'),elm.IcPin(name='SDA', anchorname='sda', side='left', slot='2/5'),
+                  elm.IcPin(name='VDD (pin 2)', anchorname='vdd', side='left', slot='1/5')],
+            size=(3.6,5), pinspacing=1.0).theta(0).at((sx, oy)).anchor('vcc').linestyle('--')
 d += ol
-d.add(elm.Label().at((sx+1.6, oy+1.25)).label('OLED 0.96" SSD1306 (GME12864)\npendiente (2ª pantalla)', fontsize=11))
-d.add(elm.Line().at(ol.vcc).left(1).linestyle('--')); d.add(elm.Dot(open=True)); d.add(elm.Label().label('3V3', loc='left'))
+d.add(elm.Label().at((sx+1.8, oy+1.6)).label('LCD 16x2 Radox 870-408 + PCF8574T\npendiente de verificar en banco', fontsize=11))
+d.add(elm.Line().at(ol.vcc).left(1).linestyle('--')); d.add(elm.Dot(open=True)); d.add(elm.Label().label('3V3 (VCC mochila)', loc='left'))
 d.add(elm.Line().at(ol.gnd).left(0.5).linestyle('--')); d.add(elm.Ground())
 for a,t in [('scl','SCL'),('sda','SDA')]:
     d.add(elm.Line().at(getattr(ol,a)).left(1).linestyle('--')); d.add(elm.Dot(open=True)); d.add(elm.Label().label(t, loc='left'))
+d.add(elm.Line().at(ol.vdd).left(1).linestyle('--')); d.add(elm.Dot(open=True)); d.add(elm.Label().label('5V (VIN)', loc='left'))
+d.add(elm.Label().at((sx+5.4, oy-0.6)).label('VDD del LCD cortado de la\nVCC de la mochila (a mano):\nmochila 3.3 V, VDD 5 V', halign='left', fontsize=9))
 d.add(elm.Label().at((ic['GND'][0]-4.5, ic['GND'][1]-2.4)).label(
  'Mismo nombre = mismo punto (3V3, 5V, FRENO, TPS, BUZZ, TRIG, ECHO, DHT, SDA, SCL). Todas las tierras van al GND del ESP32.\n'
- 'Ultrasónico, DHT11, pot TPS y OLED: pines propuestos, pendientes de verificar en banco.\n'
+ 'Ultrasónico, DHT11, pot TPS y LCD: pines propuestos, pendientes de verificar en banco.\n'
  'LED: pata larga (ánodo) hacia la resistencia, pata corta a GND.   Rango del cursor del freno ≈ 0.15–2.98 V (calculado, no medido).\n'
  'Diodo opcional en paralelo con el buzzer (protege al transistor). Buzzer pasivo: suena solo con PWM.', loc='right', halign='left'))
 d.save('esp32_conexiones.svg'); d.save('esp32_conexiones.png', dpi=170)
