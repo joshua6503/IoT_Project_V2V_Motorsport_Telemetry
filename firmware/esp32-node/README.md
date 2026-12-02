@@ -68,8 +68,8 @@ bench on 2026-11-23 and is no longer an ASSUMPTION.
 - **DHT11**: own task, one read every `DHT_PERIOD_MS` (2.5 s, datasheet > 2 s). Library: Adafruit
   "DHT sensor library" (maintained; it disables interrupts only for the ~4 ms bit-banged part).
   A read that overlaps an ultrasonic measurement discards that measurement (`io_us_disturb()`).
-- **TPS**: ADC1 GPIO34, scaled like the brake with `TPS_MV_MIN/MAX` = 510/2270 mV and a fault window
-  `TPS_MV_FAULT_LO/HI` = 300/2500 mV (all **to calibrate on the bench**; 10 kΩ pot, calculated 0.49–2.29 V, no clipping).
+- **TPS**: ADC1 GPIO34, scaled like the brake with `TPS_MV_MIN/MAX` = 225/640 mV and a fault window
+  `TPS_MV_FAULT_LO/HI` = 100/800 mV (measured on the bench 2026-12-02: 205–662 mV, narrower than the calculated 0.49–2.29 V).
 - Distance and temperature feed `alert_evaluate()`, so `obstacle` and `overtemp` alerts work like on node A
   and every new alert (type or severity change) is published.
 
