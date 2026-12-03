@@ -106,6 +106,15 @@
 #define APP_BLE_WIFI_WAIT_MS 10000u
 /** Gap between Wi-Fi start and the BLE controller start (SDK coex example: 1500, controller_coex_nxp.c:437). */
 #define APP_BLE_AFTER_WIFI_MS 1500u
+/** BLE scan on node A: 15 ms window every 150 ms (10 % duty) instead of the contract's 50/100 ms. The RW612 shares
+ *  the 2.4 GHz radio between Wi-Fi and BLE; at 50 % the MQTT link starved (lwIP ERR_MEM on publish, keepalive
+ *  timeouts, 2026-12-02 bench). A 1 s burst at 30-60 ms advertising interval still gives several windows. */
+#ifndef APP_BLE_SCAN_INTERVAL_MS
+#define APP_BLE_SCAN_INTERVAL_MS 150u
+#endif
+#ifndef APP_BLE_SCAN_WINDOW_MS
+#define APP_BLE_SCAN_WINDOW_MS 15u
+#endif
 
 /** Diagnostic only: 1 = do not create the sense task (Wi-Fi/MQTT link measured without the sensor load; no telemetry is published). */
 #define APP_DIAG_NO_SENSE 0

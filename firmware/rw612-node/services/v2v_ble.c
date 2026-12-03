@@ -36,8 +36,8 @@
 /* Radio parameters from the contract (target, to validate). Advertising and scan units: 0.625 ms. */
 #define ADV_MIN_UNITS   ((V2V_BLE_ADV_INTERVAL_MIN_MS * 8u) / 5u)
 #define ADV_MAX_UNITS   ((V2V_BLE_ADV_INTERVAL_MAX_MS * 8u) / 5u)
-#define SCAN_INT_UNITS  ((V2V_BLE_SCAN_INTERVAL_MS * 8u) / 5u)
-#define SCAN_WIN_UNITS  ((V2V_BLE_SCAN_WINDOW_MS * 8u) / 5u)
+#define SCAN_INT_UNITS  ((APP_BLE_SCAN_INTERVAL_MS * 8u) / 5u)
+#define SCAN_WIN_UNITS  ((APP_BLE_SCAN_WINDOW_MS * 8u) / 5u)
 
 #define EVQ_LEN  12u /* scan callback + sense task -> v2v_ble task */
 #define RXQ_LEN  4u  /* v2v_ble task -> sense task (already de-duplicated) */
@@ -281,7 +281,7 @@ static bool stack_up(void)
         return false;
     }
     board_log("ble: ready scan=%u/%u ms adv=%u-%u ms burst=%u ms seq0=%u heap=%u heap_min=%u",
-              (unsigned)V2V_BLE_SCAN_WINDOW_MS, (unsigned)V2V_BLE_SCAN_INTERVAL_MS, (unsigned)V2V_BLE_ADV_INTERVAL_MIN_MS,
+              (unsigned)APP_BLE_SCAN_WINDOW_MS, (unsigned)APP_BLE_SCAN_INTERVAL_MS, (unsigned)V2V_BLE_ADV_INTERVAL_MIN_MS,
               (unsigned)V2V_BLE_ADV_INTERVAL_MAX_MS, (unsigned)V2V_BLE_BURST_MS, (unsigned)seed,
               (unsigned)xPortGetFreeHeapSize(), (unsigned)xPortGetMinimumEverFreeHeapSize());
     return true;
