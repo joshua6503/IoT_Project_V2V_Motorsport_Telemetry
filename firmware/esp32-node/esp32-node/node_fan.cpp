@@ -491,6 +491,10 @@ static void fan_task(void *arg)
 
 void fan_start(void)
 {
+    /* GPIO16 is free only on a module without PSRAM (WROOM-32); on a WROVER it drives the PSRAM (D-FAN-3). */
+    Serial.printf("[fan] chip %s rev %u, PSRAM %lu B -> %s\n", ESP.getChipModel(), (unsigned)ESP.getChipRevision(),
+                  (unsigned long)ESP.getPsramSize(),
+                  (ESP.getPsramSize() == 0u) ? "no PSRAM, GPIO16 usable" : "PSRAM present: GPIO16 is taken, move the PWM");
     bool attached = ledcAttach(PIN_FAN_PWM, FAN_PWM_FREQ_HZ, FAN_PWM_BITS); /* Arduino-ESP32 3.x LEDC API */
     Serial.printf("[fan] PWM on GPIO%d, ledcAttach(%u Hz, %u bit) %s, invert=%d\n", (int)PIN_FAN_PWM,
                   (unsigned)FAN_PWM_FREQ_HZ, (unsigned)FAN_PWM_BITS, attached ? "ok" : "FAILED", (int)FAN_PWM_INVERT);
