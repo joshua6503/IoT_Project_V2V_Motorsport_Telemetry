@@ -6,7 +6,7 @@ This dashboard parses them (fan_link.py), plots reference / speed / duty / error
 (fan_metrics.py), sends the serial commands and records CSV captures for the report. MQTT is not used
 (D-FAN-7). The MP2 dashboard (dashboard/python/) is separate and unchanged.
 
-    python dashboard/fan-pid/fan_dashboard.py               # serial, COM5 by default
+    python dashboard/fan-pid/fan_dashboard.py               # serial, first CH340 / CP210x port found
     python dashboard/fan-pid/fan_dashboard.py --port COM7
     python dashboard/fan-pid/fan_dashboard.py --sim         # no hardware: simulated fan
 
@@ -44,7 +44,6 @@ except ImportError:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAPTURE_DIR = os.path.join(HERE, "captures")
-DEFAULT_PORT = "COM5"
 DRAIN_MS = 50            # queue drain period
 REDRAW_MS = 200          # plot redraw period (5 Hz)
 METRICS_MS = 1000        # step metrics recomputed once a second
@@ -60,7 +59,8 @@ EVENT_COLORS = {"alert": "#d62728", "clear": "#2e9e4f", "mode": "#7f7f7f", "gain
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="Fan PID dashboard (node B serial port)")
-    p.add_argument("--port", default=DEFAULT_PORT, help=f"serial port (default {DEFAULT_PORT})")
+    p.add_argument("--port", default=None,
+                   help="serial port (default: the first CH340 / CP210x USB-serial port found)")
     p.add_argument("--baud", type=int, default=fan_link.DEFAULT_BAUD)
     p.add_argument("--sim", action="store_true", help="simulated fan, no hardware")
     return p.parse_args(argv)
@@ -121,9 +121,9 @@ class FanDashboard:
     def _build_conn(self, parent):
         ttk.Label(parent, text="Puerto:").pack(side=tk.LEFT)
         ports = fan_link.list_ports()
-        self.port_var = tk.StringVar(value=self.args.port)
-        self.port_box = ttk.Combobox(parent, textvariable=self.port_var, width=10,
-                                     values=ports or [self.args.port])
+        port, port_msg = (self.args.port, f"puerto: {self.args.port}") if self.args.port else fan_link.detect_port()
+        self.port_var = tk.StringVar(value=port or "")
+        self.port_box = ttk.Combobox(parent, textvariable=self.port_var, width=10, values=ports)
         self.port_box.pack(side=tk.LEFT, padx=2)
         ttk.Button(parent, text="↻", width=3, command=self._refresh_ports).pack(side=tk.LEFT)
         ttk.Label(parent, text=f"{self.args.baud} baud").pack(side=tk.LEFT, padx=6)
@@ -134,7 +134,8 @@ class FanDashboard:
             self.conn_btn.configure(state="disabled")
         self.fresh_lbl = tk.Label(parent, text="● sin datos", fg="#d62728", font=("Segoe UI", 10, "bold"))
         self.fresh_lbl.pack(side=tk.LEFT, padx=10)
-        self.status_var = tk.StringVar(value="Desconectado. Cierra el Monitor Serie del Arduino IDE antes de conectar.")
+        self.status_var = tk.StringVar(value="Desconectado. Cierra el Monitor Serie del Arduino IDE antes de conectar."
+                                       + ("" if self.args.sim else f" {port_msg}."))
         ttk.Label(parent, textvariable=self.status_var).pack(side=tk.LEFT, padx=6)
 
         self.rec_btn = ttk.Button(parent, text="● Grabar", command=self.toggle_record)
@@ -273,7 +274,7 @@ class FanDashboard:
             ttk.Button(sim, text="Clear", command=lambda: self.send("sim clear")).grid(row=2, column=2)
 
     def _build_metrics(self, parent):
-        box = ttk.LabelFrame(parent, text="Métricas de escalón, lazo cerrado a/r (últimos 10)", padding=4)
+        box = ttk.LabelFrame(parent, text="Métricas de escalón, lazo cerrado a/r, y filtrado 0.5 s (últimos 10)", padding=4)
         box.pack(fill=tk.BOTH, padx=4, pady=2)
         cols = ("hora", "de_a", "tr", "ts", "mp", "ess", "umax")
         heads = ("Hora", "De → a [%]", "t_r [s]", "t_s [s]", "M_p [%]", "e_ss [%]", "u máx")
@@ -286,7 +287,7 @@ class FanDashboard:
         row = ttk.Frame(box)
         row.pack(fill=tk.X)
         ttk.Label(row, text="Banda t_s [%]").pack(side=tk.LEFT)
-        self.band_var = tk.DoubleVar(value=fm.DEFAULT_BAND_PCT)
+        self.band_var = tk.DoubleVar(value=fm.LIVE_BAND_PCT)
         ttk.Spinbox(row, from_=0.5, to=10, increment=0.5, textvariable=self.band_var, width=5).pack(side=tk.LEFT)
         ttk.Button(row, text="Copiar tabla", command=self.copy_metrics).pack(side=tk.RIGHT)
 
@@ -301,7 +302,11 @@ class FanDashboard:
 
     # ------------------------------------------------------------------ connection
     def _refresh_ports(self):
-        self.port_box.configure(values=fan_link.list_ports() or [self.port_var.get()])
+        self.port_box.configure(values=fan_link.list_ports())
+        if not self.port_var.get():
+            port, msg = fan_link.detect_port()
+            self.port_var.set(port or "")
+            self.status_var.set(msg)
 
     def toggle_connect(self):
         if self.link is None:
@@ -313,7 +318,11 @@ class FanDashboard:
         if self.args.sim:
             self.link = fan_link.SimLink()
         else:
-            self.link = fan_link.SerialLink(self.port_var.get().strip(), self.args.baud)
+            port = self.port_var.get().strip()
+            if not port:
+                self.status_var.set("Elige un puerto (no se detectó ningún CH340 / CP210x).")
+                return
+            self.link = fan_link.SerialLink(port, self.args.baud)
         self.link.start()
         self.conn_btn.configure(text="Desconectar")
 
@@ -583,10 +592,10 @@ class FanDashboard:
                 try:
                     band = float(self.band_var.get())
                 except (tk.TclError, ValueError):
-                    band = fm.DEFAULT_BAND_PCT
+                    band = fm.LIVE_BAND_PCT
                 steps = []
                 for run in self._closed_loop_runs():
-                    steps += fm.analyze(run, band_pct=band, cmd_times=[c for c in self.cmd_times
+                    steps += fm.analyze(run, band_pct=band, smooth_s=fm.DEFAULT_SMOOTH_S, cmd_times=[c for c in self.cmd_times
                                                                        if run[0].t < c <= run[-1].t])
                 self.steps = steps[-10:]
                 self.tree.delete(*self.tree.get_children())

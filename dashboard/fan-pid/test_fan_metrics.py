@@ -237,3 +237,38 @@ def test_sim_bumpless_from_open_loop():
     sim.step()
     rows = [fan_link.parse_line(x)[1] for x in out if x.startswith("[fan] d ")]
     assert abs(rows[-1]["u"] - rows[-2]["u"]) < 6.0  # only the P part of the new error, no jump to the I state
+
+
+# ---------------------------------------------------------------------------
+# Zero-lag smoothing (Joshua 2026-12-03) and port detection
+# ---------------------------------------------------------------------------
+
+def test_centered_ma_has_no_lag():
+    ramp = [float(k) for k in range(50)]
+    out = fm.centered_ma(ramp, 5)
+    assert out[10:40] == pytest.approx(ramp[10:40])      # a centred window does not delay a ramp
+    assert fm.centered_ma([1.0, 2.0, 3.0], 0) == [1.0, 2.0, 3.0]
+    assert fm.centered_ma([0.0, 10.0], 5) == [5.0, 5.0]   # window shrinks at the ends
+
+
+def test_smoothing_removes_noise_but_keeps_times():
+    rng = __import__("random").Random(3)
+    clean = first_order(40.0, 70.0, 1.47)
+    noisy = [fm.Sample(s.t, s.ref, s.y + rng.gauss(0.0, 1.0), s.u) for s in clean]
+    ref = fm.analyze(clean)[0]
+    raw = fm.analyze(noisy)[0]
+    sm = fm.analyze(noisy, smooth_s=0.5)[0]
+    assert raw.m_p > 3.0                                   # noise alone looks like overshoot
+    assert sm.m_p < 2.0
+    assert sm.t_r == pytest.approx(ref.t_r, abs=0.15)
+    s5 = fm.analyze(noisy, band_pct=5.0, smooth_s=0.5)[0]
+    assert s5.t_s == pytest.approx(1.47 * math.log(20), abs=1.0)   # 5 % band: tau ln 20 (residual noise near the edge)
+
+
+def test_pick_port():
+    assert fan_link.pick_port([]) == (None, fan_link.pick_port([])[1])
+    assert fan_link.pick_port([("COM1", None), ("COM9", 0x2341)])[0] is None
+    dev, msg = fan_link.pick_port([("COM1", None), ("COM3", 0x1A86)])
+    assert dev == "COM3" and "CH340" in msg
+    dev, msg = fan_link.pick_port([("COM7", 0x10C4), ("COM3", 0x1A86)])
+    assert dev == "COM3" and "COM7" in msg and "CP210x" in msg

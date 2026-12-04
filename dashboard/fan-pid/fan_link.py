@@ -101,12 +101,39 @@ def parse_line(line: str, columns: tuple[str, ...] = DEFAULT_COLUMNS):
 # Serial link
 # ---------------------------------------------------------------------------
 
+USB_SERIAL_VIDS = {0x1A86: "CH340", 0x10C4: "CP210x"}  # USB-serial bridges of the ESP32 dev kits
+
+
 def list_ports() -> list[str]:
     try:
         from serial.tools import list_ports as lp
     except ImportError:
         return []
     return sorted(p.device for p in lp.comports())
+
+
+def pick_port(ports: list[tuple[str, int | None]]) -> tuple[str | None, str]:
+    """Choose the node B port from (device, usb_vid) pairs: the first CH340 or CP210x by device name.
+
+    Returns (device or None, message for the user).
+    """
+    hits = sorted((dev, USB_SERIAL_VIDS[vid]) for dev, vid in ports if vid in USB_SERIAL_VIDS)
+    if not hits:
+        return None, "no se encontró un puerto CH340 / CP210x: elige el puerto a mano"
+    dev, chip = hits[0]
+    if len(hits) == 1:
+        return dev, f"puerto detectado: {dev} ({chip})"
+    others = ", ".join(f"{d} ({c})" for d, c in hits[1:])
+    return dev, f"varios puertos USB-serie: uso {dev} ({chip}); también hay {others}"
+
+
+def detect_port() -> tuple[str | None, str]:
+    """pick_port() over the ports present now (pyserial)."""
+    try:
+        from serial.tools import list_ports as lp
+    except ImportError:
+        return None, "pyserial no está instalado"
+    return pick_port([(p.device, p.vid) for p in lp.comports()])
 
 
 class SerialLink:

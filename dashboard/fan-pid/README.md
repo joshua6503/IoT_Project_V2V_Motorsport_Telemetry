@@ -20,13 +20,17 @@ Close the Arduino IDE **Serial Monitor** first: a serial port can only be opened
 dashboard says "ocupado" when another program holds the port.
 
 ```powershell
-.\dashboard\fan-pid\start-fan-dashboard.ps1              # node B on COM5 (creates .venv the first time)
+.\dashboard\fan-pid\start-fan-dashboard.ps1              # auto-detects the port (creates .venv the first time)
 .\dashboard\fan-pid\start-fan-dashboard.ps1 -Port COM7
 .\dashboard\fan-pid\start-fan-dashboard.ps1 -Sim         # no hardware
 ```
 
 Or by hand: `pip install -r dashboard/fan-pid/requirements.txt`, then
-`python dashboard/fan-pid/fan_dashboard.py [--port COM5] [--sim]`.
+`python dashboard/fan-pid/fan_dashboard.py [--port COMx] [--sim]`.
+
+Without `--port` the dashboard picks the first USB-serial port of an ESP32 dev kit bridge: CH340 (USB VID
+0x1A86) or CP210x (VID 0x10C4). With more than one it takes the first by name and says which; with none the
+port box stays empty and you choose it by hand. Node B showed up as COM3 (CH340) on 2026-12-03.
 
 On connect the dashboard sends `l 1` (CSV on) and `?` (state and gains). It reconnects by itself when
 the USB cable comes back.
@@ -42,8 +46,10 @@ the USB cable comes back.
   supervisor is not NORMAL; vertical lines mark alerts (red), clears (green), gain changes (purple),
   calibration (blue) and mode changes (grey, dash-dot).
 - **Step metrics** (last 10, closed loop only: modes `a` and `r`): a step is a reference change of at least
-  5 % between two samples, or an `r` command. Rise time `t_r` (10–90 %), settling time `t_s` (band 2 % of
-  the step, adjustable), overshoot `M_p`, steady-state error `e_ss` (mean of the last 10 % of the window),
+  5 % between two samples, or an `r` command. The metrics use `y` smoothed by a centred 0.5 s moving average
+  (zero lag, so the times do not move): the raw fan speed has about 1 pp of noise, more than a 2 % band on a
+  30-point step. Rise time `t_r` (10–90 %), settling time `t_s` (band 5 % of the step by default,
+  adjustable), overshoot `M_p`, steady-state error `e_ss` (mean of the last 10 % of the window),
   max `u` and whether it saturated. "en curso" = the last step has not settled yet; "no asentó" = the next
   step came first. "Copiar tabla" puts it on the clipboard as tab-separated text.
 - **Log:** the last 200 non-data lines (`[st]`, command replies, events).

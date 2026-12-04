@@ -12,13 +12,20 @@ step or the end of the data. For each step:
 
 status: "settled" (inside the band for at least `hold_s` at the end), "in_progress" (last step, not yet
 settled) or "not_settled" (the next step came first).
+
+Measurement noise: the fan's speed has a noise of about 1 pp (sigma at 70 %, node B bench 2026-12-03), larger than a
+2 % band on a 30-point step. `analyze(..., smooth_s=0.5)` first applies a centred moving average of about 0.5 s to y
+(zero lag: it does not move t_r or t_s) and computes every metric on the smoothed y. Near the end of the data the
+window shrinks to the samples available.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 DEFAULT_THRESHOLD = 5.0   # percentage points of ref between two samples
-DEFAULT_BAND_PCT = 2.0    # settling band, % of the step size
+DEFAULT_BAND_PCT = 2.0    # settling band, % of the step size (the live dashboard uses LIVE_BAND_PCT)
+LIVE_BAND_PCT = 5.0       # default band in the dashboard (Joshua 2026-12-03)
+DEFAULT_SMOOTH_S = 0.5    # centred moving average applied to y before the metrics
 DEFAULT_HOLD_S = 1.0      # time inside the band at the end of an open step to call it settled
 SAT_EPS = 0.05            # u within this of 0 / 100 counts as saturated
 CMD_LAG_S = 1.0           # a command's ref change must show up within this time
@@ -138,9 +145,39 @@ def step_metrics(seg: list[Sample], r_from: float, band_pct: float = DEFAULT_BAN
     return res
 
 
+def centered_ma(values: list[float], half: int) -> list[float]:
+    """Centred moving average over 2*half+1 samples (zero phase); the window shrinks at both ends."""
+    if half <= 0:
+        return list(values)
+    n = len(values)
+    prefix = [0.0]
+    for v in values:
+        prefix.append(prefix[-1] + v)
+    out = []
+    for i in range(n):
+        a, b = max(0, i - half), min(n, i + half + 1)
+        out.append((prefix[b] - prefix[a]) / (b - a))
+    return out
+
+
+def smooth(samples: list[Sample], smooth_s: float) -> list[Sample]:
+    """Samples with y replaced by its centred moving average over about `smooth_s` seconds."""
+    if smooth_s <= 0 or len(samples) < 3:
+        return list(samples)
+    dts = sorted(b.t - a.t for a, b in zip(samples, samples[1:]))
+    dt = dts[len(dts) // 2]
+    if dt <= 0:
+        return list(samples)
+    half = int(round(smooth_s / dt / 2.0))
+    ys = centered_ma([s.y for s in samples], half)
+    return [Sample(s.t, s.ref, y, s.u) for s, y in zip(samples, ys)]
+
+
 def analyze(samples: list[Sample], threshold: float = DEFAULT_THRESHOLD, band_pct: float = DEFAULT_BAND_PCT,
-            cmd_times: list[float] | tuple[float, ...] = (), hold_s: float = DEFAULT_HOLD_S) -> list[StepResult]:
-    """All steps in `samples`, oldest first."""
+            cmd_times: list[float] | tuple[float, ...] = (), hold_s: float = DEFAULT_HOLD_S,
+            smooth_s: float = 0.0) -> list[StepResult]:
+    """All steps in `samples`, oldest first. `smooth_s` > 0 smooths y first (see the module docstring)."""
+    samples = smooth(samples, smooth_s)
     starts = detect_steps(samples, threshold, cmd_times)
     out = []
     for n, k in enumerate(starts):

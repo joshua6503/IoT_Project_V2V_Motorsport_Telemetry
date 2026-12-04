@@ -7,12 +7,12 @@
   and runs fan_dashboard.py. Close the Arduino IDE Serial Monitor first: the serial port is exclusive.
 
 .EXAMPLE
-  .\dashboard\fan-pid\start-fan-dashboard.ps1                 # node B on COM5
+  .\dashboard\fan-pid\start-fan-dashboard.ps1                 # first CH340 / CP210x port found
   .\dashboard\fan-pid\start-fan-dashboard.ps1 -Port COM7
   .\dashboard\fan-pid\start-fan-dashboard.ps1 -Sim            # no hardware: simulated fan
 #>
 param(
-    [string]$Port = "COM5",
+    [string]$Port = "",
     [int]$Baud = 115200,
     [switch]$Sim
 )
@@ -31,6 +31,7 @@ if (-not (Test-Path $py)) {
     if ($LASTEXITCODE -ne 0) { throw "pip install failed." }
 }
 
-$dashArgs = @((Join-Path $here "fan_dashboard.py"), "--port", $Port, "--baud", "$Baud")
+$dashArgs = @((Join-Path $here "fan_dashboard.py"), "--baud", "$Baud")
+if ($Port) { $dashArgs += @("--port", $Port) }
 if ($Sim) { $dashArgs += "--sim" }
 & $py @dashArgs
