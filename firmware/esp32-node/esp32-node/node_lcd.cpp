@@ -10,6 +10,14 @@
 #include <hd44780.h>
 #include <hd44780ioClass/hd44780_I2Cexp.h>
 
+#ifndef APP_ENABLE_FAN_PID
+#define APP_ENABLE_FAN_PID 0
+#endif
+#if APP_ENABLE_FAN_PID
+#include <stdio.h>
+#include "node_fan.h" /* line 1 shows the fan speed (line C) instead of the speed_model km/h */
+#endif
+
 #ifndef PIN_I2C_SDA
 #define PIN_I2C_SDA 21
 #endif
@@ -142,7 +150,19 @@ static void lcd_task(void *arg)
         }
 
         (void)xQueuePeek(s_mailbox, &d, 0); /* keep the previous values if loop() has not posted yet */
+#if APP_ENABLE_FAN_PID
+        {
+            /* Line 1: "FAN 1234 rpm", the same rpm as the [fan] lines (fan_status), padded to 16 columns. */
+            fan_status_t fs;
+            fan_status(&fs);
+            int rpm = (fs.rpm > 9999.0f) ? 9999 : ((fs.rpm > 0.0f) ? (int)(fs.rpm + 0.5f) : 0);
+            char tmp[LCD_TEXT_BUF + 8];
+            (void)snprintf(tmp, sizeof tmp, "FAN %4d rpm", rpm);
+            (void)snprintf(want[0], LCD_TEXT_BUF, "%-16.16s", tmp);
+        }
+#else
         lcd_text_line1(want[0], &d);
+#endif
         lcd_text_line2(want[1], &d);
         update_row(0, shown[0], want[0]);
         update_row(1, shown[1], want[1]);
