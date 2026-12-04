@@ -5,7 +5,7 @@
   when the USB cable comes back. pyserial is imported only here, so the parser and the tests do not need it.
 - `SimLink` has the same interface and runs a simulated fan (bench model K=1.08, tau=1.47 s, L=0.37 s,
   Ts=50 ms) with the same PI, supervisor and driver reference as firmware/common/src/fan_ctrl.c, and
-  answers the same serial commands (D-FAN-8), plus sim-only ones: "sim tps <pct>", "sim brake <pct>",
+  answers the same serial commands (D-FAN-8, plus "h [ms]"), and sim-only ones: "sim tps <pct>", "sim brake <pct>",
   "sim alert <hold_ms>", "sim clear".
 
 Line format (node_fan.cpp, D-FAN-8):
@@ -409,6 +409,13 @@ class SimFan:
                 if on and not self.log:
                     self.emit("[fan] hdr " + ",".join(DEFAULT_COLUMNS))
                 self.log = on
+            elif c == "h":
+                hold = int(args[0]) if args else 3000
+                if not 0 <= hold <= 10000:
+                    raise ValueError
+                self.sup.alert(self.t_ms, hold)
+                self.emit(f"[fan] ok h {hold}")
+                self.emit(f"[fan] ev alert hold_ms={hold} src=serial")
             elif c == "c" and not args:
                 self.emit("[fan] ok c (100 % for 6000 ms)")
                 self.emit("[fan] ev cal_start ms=6000")
@@ -423,7 +430,7 @@ class SimFan:
             else:
                 raise KeyError
         except KeyError:
-            self.emit(f"[fan] err unknown command '{line}' (a, p, o <pct>, r <pct>, k <kp> <ti> [td], l 0|1, c, ?)")
+            self.emit(f"[fan] err unknown command '{line}' (a, p, o <pct>, r <pct>, k <kp> <ti> [td], l 0|1, c, h [ms], ?)")
         except (ValueError, IndexError):
             self.emit(f"[fan] err bad arguments: '{line}'")
 
@@ -462,7 +469,7 @@ class SimFan:
         rpm = max(0.0, self.x * self.RPM_TRUE_MAX / 100.0 + self.rng.gauss(0.0, 6.0)) if self.x > 1.0 else 0.0
         y = rpm / self.rpm_max * 100.0 if self.rpm_max > 0 else 0.0
         drv = driver_ref(self.tps, self.brake, self.REF_MIN)
-        ref_sup = self.sup.step(drv, self.t_ms, self.TS)
+        ref_sup = self.sup.step(self.r_fixed if self.mode == "r" else drv, self.t_ms, self.TS)
         mode_out = self.mode
         if self.cal_t0 is not None:
             u = ref = 100.0
@@ -480,7 +487,7 @@ class SimFan:
                 self.cal_t0 = None
                 self.bumpless = True
         elif self.mode in "ar":
-            ref = ref_sup if self.mode == "a" else self.r_fixed
+            ref = ref_sup  # 'r': the supervised fixed reference, as in node_fan.cpp
             if self.bumpless:
                 self.pid.bumpless(self.u_last, ref, y)
                 self.bumpless = False

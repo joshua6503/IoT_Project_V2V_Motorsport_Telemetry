@@ -272,3 +272,31 @@ def test_pick_port():
     assert dev == "COM3" and "CH340" in msg
     dev, msg = fan_link.pick_port([("COM7", 0x10C4), ("COM3", 0x1A86)])
     assert dev == "COM3" and "COM7" in msg and "CP210x" in msg
+
+
+def test_sim_h_command_brakes_in_r_mode_and_extends():
+    sim, out = run_sim(["l 1", "r 80"], 200)       # settle at 80 %
+    sim.command("h 3000")
+    for _ in range(30):                           # 1.5 s later, a second alert
+        sim.step()
+    sim.command("h 3000")
+    for _ in range(300):
+        sim.step()
+    assert "[fan] ok h 3000" in out
+    assert out.count("[fan] ev alert hold_ms=3000 src=serial") == 2
+    rows = [fan_link.parse_line(x)[1] for x in out if x.startswith("[fan] d ")]
+    after = rows[200:]
+    sups = [r["sup"] for r in after]
+    assert sups[0] == 1 and 2 in sups and 3 in sups and sups[-1] == 0
+    assert min(r["ref"] for r in after) == pytest.approx(30.0, abs=0.01)
+    # HOLD lasts until second alert + 3 s = 4.5 s after the first one, not 3 s
+    t_first = after[0]["t_ms"] - 50
+    t_rec = next(r["t_ms"] for r in after if r["sup"] == 3)
+    assert t_rec - t_first == pytest.approx(4500, abs=60)
+    assert rows[-1]["ref"] == pytest.approx(80.0)
+
+
+def test_sim_h_defaults_and_errors():
+    sim, out = run_sim(["h", "h 20000", "h x"], 1)
+    assert "[fan] ok h 3000" in out
+    assert sum(1 for x in out if x.startswith("[fan] err")) == 2

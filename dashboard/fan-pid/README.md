@@ -67,20 +67,27 @@ One line, ended with Enter. Node B answers every command with `[fan] ok ...` or 
 | `k <kp> <ti> [td]` | gains on the fly, no jump in `u`; `ti 0` = pure P; `td` omitted keeps the current one |
 | `l 0` / `l 1` | CSV off / on |
 | `c` | recalibrate `rpm_max`: 100 % for 6 s, then the median RPM of the last second |
+| `h [ms]` | local cooperative-brake test: a `hard_brake` alert with hold `ms` (3000 by default, 0..10000), the same path as a remote one; `[fan] ev alert hold_ms=<ms> src=serial` |
 | `?` | state and gains |
 
 Going from an open-loop mode (`o`, `p`) or a calibration to `a` or `r` is bumpless.
 
+The braking supervisor acts in modes `a`, `p` and `r` (in `r` it ramps the fixed reference down and back).
+Alert sources: `h` (`src=serial`), node B's own `hard_brake` from the brake pot (`src=local`, with
+`FAN_LOCAL_BRAKE_TRIGGER 1`; its end clears the alert) and, kept in the code but out of the line C tests, BLE and
+MQTT `cmd` (`src=ble`, `src=mqtt`). All of them are marked the same way on the plots. The "Frenado (h)" button
+sends `h` with the milliseconds of its box.
+
 In `--sim` the dashboard also shows TPS and brake sliders and alert / clear buttons; they send the
 sim-only commands `sim tps <pct>`, `sim brake <pct>`, `sim alert <hold_ms>`, `sim clear`. On the real node
-the alerts arrive over BLE or as an MQTT `cmd` (`hard_brake` only, D-FAN-6).
+the alerts come from `h`, the local brake pot or, outside the line C tests, BLE / MQTT (`hard_brake` only).
 
 ## Serial line format
 
 ```
 [fan] hdr t_ms,mode,sup,tps,brake,ref_drv,ref,y,u,rpm,rpm_max,rej
 [fan] d 12345,a,0,62.0,0.0,71.5,71.5,70.9,58.3,1276,1800,0
-[fan] ev alert hold_ms=3000 src=ble        (src = ble | mqtt; sim in --sim)
+[fan] ev alert hold_ms=3000 src=serial     (src = serial | local | ble | mqtt; sim in --sim)
 [fan] ev clear
 [fan] ev cal rpm_max=1795                  (also ev cal_start, ev cal_fail)
 [fan] ev gains kp=1.230 ti=1.470 td=0.000

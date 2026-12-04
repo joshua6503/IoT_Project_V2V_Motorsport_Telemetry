@@ -250,6 +250,12 @@ class FanDashboard:
         misc.pack(fill=tk.X, padx=4, pady=2)
         ttk.Button(misc, text="Recalibrar rpm_max (c)", command=self.recalibrate).grid(row=0, column=0, sticky="ew")
         ttk.Button(misc, text="Estado (?)", command=lambda: self.send("?")).grid(row=0, column=1, sticky="ew")
+        self.h_ms = tk.IntVar(value=3000)
+        ttk.Button(misc, text="Frenado (h)", command=self.brake_test).grid(row=2, column=0, sticky="ew")
+        hf = ttk.Frame(misc)
+        hf.grid(row=2, column=1, sticky="w")
+        ttk.Spinbox(hf, from_=0, to=10000, increment=500, textvariable=self.h_ms, width=6).pack(side=tk.LEFT)
+        ttk.Label(hf, text="ms").pack(side=tk.LEFT)
         self.free_var = tk.StringVar()
         e = ttk.Entry(misc, textvariable=self.free_var, width=22)
         e.grid(row=1, column=0, sticky="ew", pady=2)
@@ -368,6 +374,14 @@ class FanDashboard:
         self.ti_var.set(f"{SIMC[1]:.3f}")
         self.td_var.set(f"{SIMC[2]:.3f}")
         self.apply_gains()
+
+    def brake_test(self):
+        """Local cooperative-brake test: "h <ms>" takes the same path as a remote hard_brake (src=serial)."""
+        try:
+            ms = int(self.h_ms.get())
+        except (tk.TclError, ValueError):
+            ms = 3000
+        self.send(f"h {max(0, min(ms, 10000))}")
 
     def recalibrate(self):
         if messagebox.askokcancel("Recalibrar rpm_max",
