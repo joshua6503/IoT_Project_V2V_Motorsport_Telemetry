@@ -105,7 +105,12 @@ WROOM-32) · D-FAN-4 tacómetro en GPIO35 (PROPOSED, pull-up externo 10 kΩ + 10
 BRAKE/HOLD/RECOVER ante `hard_brake` remoto (BLE y `cmd` MQTT), HOLD contado desde la alerta, `clear` →
 RECOVER · D-FAN-7 contrato MQTT sin cambios, datos del ventilador solo por serie · D-FAN-8 comandos serie
 `a o p r k l c ?` · D-FAN-9 dashboard propio `dashboard/fan-pid/` que lee el puerto serie. Lógica en
-`firmware/common/fan_ctrl` con pruebas unitarias; firmware en `node_fan.cpp`.
+`firmware/common/fan_ctrl` con pruebas unitarias; firmware en `node_fan.cpp`. **Alcance (Joshua, 2026-12-03): la
+línea C es local, solo con el nodo B**; MQTT, la Pi, el nodo A y el BLE quedan fuera de sus pruebas (los ganchos
+remotos siguen en el código detrás de la bandera). El supervisor se prueba con el comando serie `h [ms]` y con el
+`hard_brake` propio del nodo B (`FAN_LOCAL_BRAKE_TRIGGER 1`), lo que reemplaza la parte de D-FAN-6 que excluía el
+freno local; en modo `r` el supervisor también actúa sobre la referencia fija. `FAN_RPM_MAX` 1705 (medido en el
+nodo B). Evidencia de banco: `docs/04-testing/evidence/fan-pid-2026-12-03/`.
 
 ## 8. Fases (línea A)
 

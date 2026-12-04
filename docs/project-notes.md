@@ -35,6 +35,27 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
   diagnostic.
 - Rule change for this session only (Joshua): Claude Code ran the commits and the push of
   `feat/control-fan-pid` itself (explicit paths, no attribution lines, never `config.h`, nothing on `main`).
+- Line C follow-up (Joshua's decisions after the bench): `FAN_RPM_MAX` 1800 -> 1705 (measured on node B, recalibrate
+  with `c` each session) in `config.example.h` and the local `config.h`. Step metrics are computed on y smoothed by a
+  centred 0.5 s moving average (zero lag; `fan_metrics.analyze(..., smooth_s=0.5)`), reported with 2 % and 5 % bands;
+  the live dashboard defaults to the 5 % band. E4.1 recomputed: t_r 1.53 s, M_p 3.67 %, |e_ss| 0.14 pp, t_s 2.30 s
+  (5 %) / 7.26 s (2 %, noise-limited at 70 %: sigma 1.0 pp raw, 0.4-0.5 pp smoothed). The C3 bench t_s 4.05 s came
+  from a different test (maximum -> 30 % with an alert), not comparable with the 40/70 % step. The dashboard no longer
+  defaults to COM5: it picks the first CH340 (VID 0x1A86) or CP210x (VID 0x10C4) port, says which when there are
+  several, and leaves the box empty when there is none.
+- Scope change (Joshua): line C is local, node B only. MQTT, the Pi, node A and BLE are out of the line C tests (E5
+  remote and the tach `rej` with Wi-Fi traffic: out of scope, not pending); the remote hooks stay in the code behind the
+  flag. To test the supervisor locally: serial command `h [ms]` (default 3000, same path as a remote alert,
+  `src=serial`) and node B's own `hard_brake` (`FAN_LOCAL_BRAKE_TRIGGER 1`, `FAN_LOCAL_BRAKE_HOLD_MS 3000u`; rising edge
+  -> `fan_on_alert(..., "local")`, end -> `fan_on_clear()`). This replaces the "local hard_brake does not trigger the
+  supervisor" part of D-FAN-6. In mode `r` the supervisor now ramps the fixed reference. Dashboard: "Frenado (h)"
+  button; `--sim` accepts `h`.
+- Bench E5L (evidence README): `r 80` + `h 3000`: BRAKE 1.20 s, HOLD until alert + 3.00 s, RECOVER 2.50 s, y lower
+  0.75 s after the event; a second `h` 1.15 s later extended HOLD to second alert + 3.00 s; brake-pot stomp in mode `a`
+  triggered `src=local`, held 30 % after release until the local alert ended (2.05 s), then ramped up at 20 %/s.
+  With the local trigger the pot already lowers the driver reference, so the supervisor shows mainly on release.
+- CI not run on this branch yet (`ci.yml` triggers on `main` and pull requests only; left unchanged by Joshua's
+  decision). The follow-up commits after the first bench push are local only, not pushed (Joshua).
 
 ## 2026-12-02
 
