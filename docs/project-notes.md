@@ -21,6 +21,20 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 - `dashboard/fan-pid/`: serial dashboard (Tkinter + matplotlib + pyserial) with live values, three plots, step
   metrics, commands, CSV/PNG capture and a `--sim` mode on the bench model; pytest in CI. CI also compiles node B
   with `APP_ENABLE_FAN_PID 1`.
+- Line C bench, node B only (Joshua: no node A / RW612 in this session), evidence in
+  `docs/04-testing/evidence/fan-pid-2026-12-03/`. Board ESP32-D0WD-V3 rev 3.1 on COM3 (not COM5), PSRAM 0 B:
+  not a WROVER, so GPIO16 (PWM) is valid; GPIO16 and GPIO35 marked verified in `hardware/pinout.md`. Wi-Fi was down
+  (V2V-PIT not up), so MQTT tests were skipped (Joshua) and the tach was checked with BLE on but no Wi-Fi traffic.
+  `rpm_max` 1705 RPM; dead zone 0-20 % duty (floor about 260 RPM = 15 %), linear from 30 %. FOPDT fit
+  (`ajuste_modelo.py`): K 1.071, tau 1.434 s, L 0.405 s, fit 92.6-95.9 %, within 10 % of the C3 bench, so the
+  SIMC gains 1.23 / 1.47 stay (`config.example.h` unchanged). Closed-loop steps 40/70 %: t_r 1.55 s, M_p 3.3-4.7 %
+  (1.0-1.4 pp, the size of the noise), e_ss within 0.21 pp, no saturation; t_s(2 %) is noise-limited on this fan
+  (y sigma 1.0 pp at 70 % against a 0.6 pp band), t_s(5 %) 2.2 s. D-FAN-5 reference checked within 0.1 pp in mode
+  `a`; `rej` 0 and heap about 39 KB throughout. E5 (cooperative brake over MQTT / BLE) not run: no alert source
+  today; the supervisor rules stay covered by the unit tests. The `[fan] chip ... PSRAM` boot line stays as a
+  diagnostic.
+- Rule change for this session only (Joshua): Claude Code ran the commits and the push of
+  `feat/control-fan-pid` itself (explicit paths, no attribution lines, never `config.h`, nothing on `main`).
 
 ## 2026-12-02
 
