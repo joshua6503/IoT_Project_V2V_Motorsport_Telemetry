@@ -31,6 +31,13 @@
 #endif
 #if APP_ENABLE_FAN_PID
 #include "node_fan.h"
+/* Node B's own hard_brake also drives the fan supervisor (local bench test of the cooperative brake). */
+#ifndef FAN_LOCAL_BRAKE_TRIGGER
+#define FAN_LOCAL_BRAKE_TRIGGER 1
+#endif
+#ifndef FAN_LOCAL_BRAKE_HOLD_MS
+#define FAN_LOCAL_BRAKE_HOLD_MS 3000u
+#endif
 #endif
 
 static alert_ctx_t   s_alert_ctx;
@@ -190,6 +197,16 @@ static void sample_sensors(uint32_t now)
     {
         ble_tx(s_last_alert_type, s_last_alert_sev, true, now); /* the local alert ended: tell the other node */
     }
+#if APP_ENABLE_FAN_PID && FAN_LOCAL_BRAKE_TRIGGER
+    if ((s_alert.type == V2V_ALERT_HARD_BRAKE) && (s_last_alert_type != V2V_ALERT_HARD_BRAKE))
+    {
+        fan_on_alert(now, FAN_LOCAL_BRAKE_HOLD_MS, "local"); /* rising edge of the local hard_brake */
+    }
+    else if ((s_alert.type != V2V_ALERT_HARD_BRAKE) && (s_last_alert_type == V2V_ALERT_HARD_BRAKE))
+    {
+        fan_on_clear(); /* the local hard_brake ended */
+    }
+#endif
     s_last_alert_type = s_alert.type;
     s_last_alert_sev  = s_alert.severity;
 

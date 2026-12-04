@@ -151,5 +151,7 @@
 #define FAN_RAMP_DOWN_PCT_S 40.0f
 #define FAN_RAMP_UP_PCT_S   20.0f
 #define FAN_LOG_CSV          0
+#define FAN_LOCAL_BRAKE_TRIGGER  1     /* node B's own hard_brake drives the fan supervisor (local bench test) */
+#define FAN_LOCAL_BRAKE_HOLD_MS  3000u /* hold of that local alert; the end of the local hard_brake clears it */
 
 #endif /* CONFIG_H */

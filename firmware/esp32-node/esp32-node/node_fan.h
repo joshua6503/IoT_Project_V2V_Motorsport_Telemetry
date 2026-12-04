@@ -5,6 +5,9 @@
  * built from the throttle and the brake (D-FAN-5); a remote hard_brake ramps it down (supervisor, D-FAN-6).
  * Everything here exists only with APP_ENABLE_FAN_PID 1; with 0 node B behaves exactly as on main.
  * Fan data goes out on the serial port only (D-FAN-7): CSV lines "[fan] d ..." for dashboard/fan-pid/.
+ * Alert sources for the supervisor: remote hard_brake (BLE / MQTT cmd), the serial command "h [ms]" and, with
+ * FAN_LOCAL_BRAKE_TRIGGER 1, node B's own hard_brake (alert_evaluate). The supervisor acts in modes a, p and r
+ * (in r it ramps the fixed reference).
  *
  * Threads: fan_set_driver / fan_on_alert / fan_on_clear / fan_serial_poll / fan_status are called from
  * loop(); the control logic runs only in the "fan" task (core 1, priority 3). The two share data through
@@ -47,10 +50,11 @@ void fan_start(void);
 /** Latest throttle and brake (loop context). An invalid sensor counts as 0 % (D-FAN-5). */
 void fan_set_driver(float tps_pct, float brake_pct, bool tps_ok, bool brake_ok);
 
-/** Remote hard_brake (BLE or MQTT cmd): supervisor alert, hold counted from @p now_ms (D-FAN-6). */
+/** hard_brake (remote, serial "h" or local): supervisor alert, hold counted from @p now_ms (D-FAN-6).
+ *  @p src is printed in "[fan] ev alert ... src=<src>": ble, mqtt, serial or local. */
 void fan_on_alert(uint32_t now_ms, uint32_t hold_ms, const char *src);
 
-/** Remote clear: supervisor RECOVER. */
+/** Clear (remote, or the end of the local hard_brake): supervisor RECOVER. */
 void fan_on_clear(void);
 
 /** Non-blocking serial command reader (D-FAN-8). The only reader of Serial on node B. */

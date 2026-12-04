@@ -392,7 +392,10 @@ static void fan_task(void *arg)
         float rpm     = tach_rpm();
         float y       = (rpm_max > 0.0f) ? (rpm / rpm_max * 100.0f) : 0.0f;
         float ref_drv = fan_driver_ref(in.tps, in.brake, FAN_REF_MIN_PCT);
-        float ref_sup = fan_sup_step(&sup, ref_drv, now, ts); /* always stepped, so alerts keep their timing */
+        /* Supervisor input: the fixed reference in mode 'r', the driver reference otherwise. Always stepped, so
+         * alerts keep their timing in every mode. */
+        float sup_in  = (mode == 'r') ? r_fixed : ref_drv;
+        float ref_sup = fan_sup_step(&sup, sup_in, now, ts);
 
         /* 3. control */
         float ref;
@@ -440,7 +443,7 @@ static void fan_task(void *arg)
         }
         else if ((mode == 'a') || (mode == 'r'))
         {
-            ref = (mode == 'a') ? ref_sup : r_fixed;
+            ref = ref_sup; /* 'a': supervised driver ref; 'r': supervised fixed ref (equal to it in NORMAL) */
             if (bumpless)
             {
                 fan_pid_bumpless(&pid, u_last, ref, y); /* from open loop or calibration: no jump in u */
@@ -632,6 +635,28 @@ static void handle_line(char *ln)
         portEXIT_CRITICAL(&s_mux);
         Serial.printf("[fan] ok c (100 %% for %lu ms)\n", (unsigned long)FAN_CAL_MS);
         break;
+    case 'h':
+    {
+        /* Local cooperative-brake test: the same path as a remote hard_brake (fan_on_alert). */
+        unsigned long ms = 3000ul;
+        if (*args != '\0')
+        {
+            char *end = nullptr;
+            ms        = strtoul(args, &end, 10);
+            while ((*end == ' ') || (*end == '\t'))
+            {
+                end++;
+            }
+            if ((end == args) || (*end != '\0') || (ms > FAN_HOLD_MAX_MS))
+            {
+                Serial.printf("[fan] err h [ms 0..%lu]\n", (unsigned long)FAN_HOLD_MAX_MS);
+                break;
+            }
+        }
+        fan_on_alert(millis(), (uint32_t)ms, "serial");
+        Serial.printf("[fan] ok h %lu\n", ms);
+        break;
+    }
     case '?':
     {
         fan_status_t st;
@@ -646,7 +671,7 @@ static void handle_line(char *ln)
         break;
     }
     default:
-        Serial.printf("[fan] err unknown command '%s' (a, p, o <pct>, r <pct>, k <kp> <ti> [td], l 0|1, c, ?)\n", ln);
+        Serial.printf("[fan] err unknown command '%s' (a, p, o <pct>, r <pct>, k <kp> <ti> [td], l 0|1, c, h [ms], ?)\n", ln);
         break;
     }
 }
