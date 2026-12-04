@@ -56,6 +56,9 @@ Short, dated entries. Anything that becomes a lasting decision gets an ADR.
   With the local trigger the pot already lowers the driver reference, so the supervisor shows mainly on release.
 - CI not run on this branch yet (`ci.yml` triggers on `main` and pull requests only; left unchanged by Joshua's
   decision). The follow-up commits after the first bench push are local only, not pushed (Joshua).
+- Pending for after the presentation (Joshua, not applied): local brake trigger behaviour (the local `hard_brake` clear
+  ends the 3 s HOLD after 2 s), REF_MAX, and the analysis of the speed steps near 100 %. Node B left flashed with the
+  firmware of commit 4581901 (the E5L bench build); nothing rebuilt or reflashed afterwards.
 
 ## 2026-12-02
 
