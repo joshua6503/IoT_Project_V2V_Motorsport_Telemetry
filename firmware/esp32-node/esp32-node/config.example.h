@@ -135,4 +135,21 @@
 /* Optional overrides (defaults come from v2v_protocol.h, all target, to validate):                         */
 /* BLE_BURST_MS, BLE_ADV_MIN_UNITS / BLE_ADV_MAX_UNITS (0.625 ms units), BLE_SCAN_INTERVAL_MS, BLE_SCAN_WINDOW_MS */
 
+/* ---- Control Theory line C: fan PID (APP_ENABLE_FAN_PID 0 = no fan code at all) ---- */
+#define APP_ENABLE_FAN_PID   0
+#define PIN_FAN_PWM         16    /* PROPOSED: NPN base through 1 kohm, collector -> fan P; WROOM-32 only */
+#define PIN_FAN_TACH        35    /* PROPOSED: input-only, 10 k pull-up to 3.3 V + 10 nF to GND           */
+#define FAN_PWM_INVERT       1    /* open collector inverts                                               */
+#define FAN_TS_MS           50u
+#define FAN_RPM_MAX       1800.0f /* bench 2026-12-03 (ESP32-C3): 1770-1820, recalibrate per session      */
+#define FAN_CAL_AT_BOOT      0
+#define FAN_KP               1.23f /* SIMC PI, lambda = tau/2, model 1.08 e^-0.37s/(1.47s+1) (C3 bench)   */
+#define FAN_TI_S             1.47f
+#define FAN_TD_S             0.0f
+#define FAN_REF_MIN_PCT     25.0f  /* dead zone: fan never goes below ~15 %                               */
+#define FAN_BRAKE_LEVEL_PCT 30.0f
+#define FAN_RAMP_DOWN_PCT_S 40.0f
+#define FAN_RAMP_UP_PCT_S   20.0f
+#define FAN_LOG_CSV          0
+
 #endif /* CONFIG_H */

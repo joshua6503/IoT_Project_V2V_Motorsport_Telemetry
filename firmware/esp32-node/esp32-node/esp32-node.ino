@@ -25,6 +25,14 @@
 #include "src/speed_model.h"
 #include "src/v2v_protocol.h"
 
+/* Control Theory line C (D-FAN-2): fan PI control; 0 = no fan code at all, node B as on main. */
+#ifndef APP_ENABLE_FAN_PID
+#define APP_ENABLE_FAN_PID 0
+#endif
+#if APP_ENABLE_FAN_PID
+#include "node_fan.h"
+#endif
+
 static alert_ctx_t   s_alert_ctx;
 static speed_model_t s_speed; /* simulated speed and odometer from TPS and brake (D1) */
 static alert_t     s_alert = {V2V_ALERT_NONE, V2V_SEVERITY_INFO, false};
@@ -146,6 +154,9 @@ static void sample_sensors(uint32_t now)
     s_tps_mv    = io_read_tps_mv();
     bool tps_ok = io_tps_mv_valid(s_tps_mv);
     s_tps_pct   = tps_ok ? io_tps_pct_from_mv(s_tps_mv) : 0.0f;
+#if APP_ENABLE_FAN_PID
+    fan_set_driver(s_tps_pct, s_brake_pct, tps_ok, brake_ok); /* driver reference (D-FAN-5) */
+#endif
 
     bool dist_ok = io_us_poll(now, &s_dist_cm); /* last good distance, never blocks */
     bool temp_ok = dht_get(now, &s_temp_c);     /* value of the DHT11 task */
@@ -294,6 +305,9 @@ void setup()
                   s_reset_reason, s_prev_rst, s_wd_reason);
 
     io_init();
+#if APP_ENABLE_FAN_PID
+    fan_start();
+#endif
     dht_init();
     lcd_start(); /* no-op with LCD_ENABLE 0 */
 #if defined(BUZZER_SELFTEST) && BUZZER_SELFTEST
@@ -316,6 +330,9 @@ void loop()
     uint32_t now = millis();
 
     net_loop(now);
+#if APP_ENABLE_FAN_PID
+    fan_serial_poll(); /* the only Serial reader on node B (D-FAN-8) */
+#endif
 
     if (due(now, &s_next_brake_ms, BRAKE_SAMPLE_MS))
     {
@@ -347,6 +364,12 @@ void loop()
         {
             alert_t ra = {bev.cmd.alert_type, bev.cmd.severity, false};
             io_remote_alert(&ra, bev.cmd.duration_ms, now);
+#if APP_ENABLE_FAN_PID
+            if (ra.type == V2V_ALERT_HARD_BRAKE)
+            {
+                fan_on_alert(now, bev.cmd.duration_ms, "ble"); /* cooperative brake (D-FAN-6) */
+            }
+#endif
             s_rem_src   = LCD_SRC_BLE;
             s_rem_alert = ra;
             Serial.printf("[ble] rx alert %s/%s %lu ms from=%s seq=%lu rssi=%d (BLE, no broker)\n",
@@ -357,6 +380,9 @@ void loop()
         else
         {
             io_remote_clear(now);
+#if APP_ENABLE_FAN_PID
+            fan_on_clear();
+#endif
             Serial.printf("[ble] rx clear from=%s seq=%lu rssi=%d (BLE, no broker)\n", bev.cmd.origin,
                           (unsigned long)bev.cmd.seq, (int)bev.rssi);
         }
@@ -370,6 +396,12 @@ void loop()
         {
             alert_t ra = {cmd.alert_type, cmd.severity, false};
             io_remote_alert(&ra, cmd.duration_ms, now);
+#if APP_ENABLE_FAN_PID
+            if (ra.type == V2V_ALERT_HARD_BRAKE)
+            {
+                fan_on_alert(now, cmd.duration_ms, "mqtt"); /* cooperative brake (D-FAN-6) */
+            }
+#endif
             s_rem_src   = LCD_SRC_MQTT;
             s_rem_alert = ra;
             Serial.printf("[cmd] applied alert %s/%s %lu ms origin=%s seq=%lu source=%s\n",
@@ -380,6 +412,9 @@ void loop()
         else
         {
             io_remote_clear(now);
+#if APP_ENABLE_FAN_PID
+            fan_on_clear();
+#endif
             Serial.printf("[cmd] applied clear origin=%s seq=%lu\n", cmd.origin, (unsigned long)cmd.seq);
         }
     }
@@ -392,6 +427,18 @@ void loop()
     {
         char diag[128];
         net_diag_str(diag, sizeof(diag));
+#if APP_ENABLE_FAN_PID
+        /* Fan fields go at the end of the [st] line, after the network diagnostics. */
+        char         diag_fan[sizeof(diag) + 96];
+        fan_status_t fs;
+        fan_status(&fs);
+        snprintf(diag_fan, sizeof(diag_fan), "%s fan=%.0frpm r=%.1f y=%.1f u=%.1f sup=%d mode=%c rej=%lu", diag,
+                 (double)fs.rpm, (double)fs.ref, (double)fs.y, (double)fs.u, fs.sup, (fs.mode != 0) ? fs.mode : '-',
+                 (unsigned long)fs.rej);
+#define ST_TAIL diag_fan
+#else
+#define ST_TAIL diag
+#endif
         ble_stats_t bs;
         ble_stats(&bs);
         Serial.printf("[st] wifi=%d mqtt=%d brake=%.1f%% (%lu mV) tps=%.1f%% (%lu mV) dist=%.1f cm (echo %lu us %s) temp=%.1f C speed=%.1f km/h odo=%.1f m sensor_ok=%u alert=%s remote=%d tlm sent=%lu drop=%lu boots=%lu rst=%s prev=%s wd=\"%s\" ble=%d tx=%lu rx=%lu dup=%lu bad=%lu self=%lu unk=%lu qdrop=%lu/%lu heap=%lu hmin=%lu %s\n",
@@ -402,6 +449,6 @@ void loop()
                       s_reset_reason, s_prev_rst, s_wd_reason, (int)ble_ready(), (unsigned long)bs.tx,
                       (unsigned long)bs.rx, (unsigned long)bs.dup, (unsigned long)bs.bad, (unsigned long)bs.self,
                       (unsigned long)bs.unknown, (unsigned long)bs.rx_drop, (unsigned long)bs.tx_drop,
-                      (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(), diag);
+                      (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(), ST_TAIL);
     }
 }
