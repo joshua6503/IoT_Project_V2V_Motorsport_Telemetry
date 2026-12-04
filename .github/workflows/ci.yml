@@ -45,6 +45,11 @@ jobs:
         run: cp firmware/esp32-node/esp32-node/config.example.h firmware/esp32-node/esp32-node/config.h
       - name: Compile
         run: arduino-cli compile --fqbn esp32:esp32:esp32 firmware/esp32-node/esp32-node
+      - name: Compile with the fan PID on (line C, APP_ENABLE_FAN_PID 1)
+        run: |
+          sed -i 's/^#define APP_ENABLE_FAN_PID .*/#define APP_ENABLE_FAN_PID   1/' firmware/esp32-node/esp32-node/config.h
+          grep -q '^#define APP_ENABLE_FAN_PID   1' firmware/esp32-node/esp32-node/config.h
+          arduino-cli compile --fqbn esp32:esp32:esp32 firmware/esp32-node/esp32-node
 
   python-checks:
     name: Schema lint + simulator
@@ -65,3 +70,5 @@ jobs:
           python tools/node-simulator/simulator.py --help
       - name: Integration tests (broker tests are skipped without a broker)
         run: pytest tests/integration -v
+      - name: Fan PID dashboard tests (parser, step metrics, simulator)
+        run: pytest dashboard/fan-pid -v

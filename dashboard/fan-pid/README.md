@@ -1,0 +1,113 @@
+# Fan PID dashboard (Control Theory line C)
+
+Laptop dashboard for the fan speed loop on node B (ESP32). It reads node B's **serial port** (USB);
+MQTT is not involved (D-FAN-7). The MP2 dashboard in `dashboard/python/` is a separate program and is
+not changed. The line C decisions D-FAN-1..9 are listed in `docs/ARQUITECTURA.md` §7.
+
+## What runs where
+
+| Part | File | What it does |
+|---|---|---|
+| Control logic | `firmware/common/src/fan_ctrl.c` | PI (D optional), cooperative-brake supervisor, driver reference; unit tests in `tests/unit/test_fan_ctrl.c` |
+| Node B | `firmware/esp32-node/esp32-node/node_fan.cpp` | PWM on GPIO16, tachometer on GPIO35, task `fan` at 20 Hz, serial commands, CSV. Only with `APP_ENABLE_FAN_PID 1` in `config.h` |
+| Dashboard | `fan_dashboard.py` | GUI (Tkinter + matplotlib) |
+| | `fan_link.py` | serial reader thread, line parser, simulator (`--sim`) |
+| | `fan_metrics.py` | step metrics (t_r, t_s, M_p, e_ss) |
+
+## Start
+
+Close the Arduino IDE **Serial Monitor** first: a serial port can only be opened by one program. The
+dashboard says "ocupado" when another program holds the port.
+
+```powershell
+.\dashboard\fan-pid\start-fan-dashboard.ps1              # node B on COM5 (creates .venv the first time)
+.\dashboard\fan-pid\start-fan-dashboard.ps1 -Port COM7
+.\dashboard\fan-pid\start-fan-dashboard.ps1 -Sim         # no hardware
+```
+
+Or by hand: `pip install -r dashboard/fan-pid/requirements.txt`, then
+`python dashboard/fan-pid/fan_dashboard.py [--port COM5] [--sim]`.
+
+On connect the dashboard sends `l 1` (CSV on) and `?` (state and gains). It reconnects by itself when
+the USB cable comes back.
+
+## What it shows
+
+- **Live:** current RPM, target speed (RPM and %), error `r − y` (% and RPM), duty `u`, TPS and brake bars,
+  driver reference `ref_drv` vs effective reference `ref` (they differ while the supervisor acts), mode,
+  supervisor state (NORMAL green, BRAKE red, HOLD orange, RECOVER yellow), `rpm_max`, rejected tach pulses,
+  gains, and a "datos frescos" light (red when no data line arrived in 0.5 s).
+- **Plots** (window 10 / 30 / 60 s, pause keeps capturing): speed (`ref`, `y`, dashed `ref_drv`, RPM on the
+  right axis), control effort `u` with 0 / 100 % lines, error `r − y`. The background is shaded while the
+  supervisor is not NORMAL; vertical lines mark alerts (red), clears (green), gain changes (purple),
+  calibration (blue) and mode changes (grey, dash-dot).
+- **Step metrics** (last 10, closed loop only: modes `a` and `r`): a step is a reference change of at least
+  5 % between two samples, or an `r` command. Rise time `t_r` (10–90 %), settling time `t_s` (band 2 % of
+  the step, adjustable), overshoot `M_p`, steady-state error `e_ss` (mean of the last 10 % of the window),
+  max `u` and whether it saturated. "en curso" = the last step has not settled yet; "no asentó" = the next
+  step came first. "Copiar tabla" puts it on the clipboard as tab-separated text.
+- **Log:** the last 200 non-data lines (`[st]`, command replies, events).
+
+## Serial commands (D-FAN-8)
+
+One line, ended with Enter. Node B answers every command with `[fan] ok ...` or `[fan] err ...`.
+
+| Command | Effect |
+|---|---|
+| `a` | automatic: TPS and brake → driver reference → supervisor → PI (default) |
+| `p` | open loop, duty = (supervised) driver reference: the "no control" case |
+| `o <pct>` | open loop, fixed duty |
+| `r <pct>` | closed loop, fixed reference (step tests) |
+| `k <kp> <ti> [td]` | gains on the fly, no jump in `u`; `ti 0` = pure P; `td` omitted keeps the current one |
+| `l 0` / `l 1` | CSV off / on |
+| `c` | recalibrate `rpm_max`: 100 % for 6 s, then the median RPM of the last second |
+| `?` | state and gains |
+
+Going from an open-loop mode (`o`, `p`) or a calibration to `a` or `r` is bumpless.
+
+In `--sim` the dashboard also shows TPS and brake sliders and alert / clear buttons; they send the
+sim-only commands `sim tps <pct>`, `sim brake <pct>`, `sim alert <hold_ms>`, `sim clear`. On the real node
+the alerts arrive over BLE or as an MQTT `cmd` (`hard_brake` only, D-FAN-6).
+
+## Serial line format
+
+```
+[fan] hdr t_ms,mode,sup,tps,brake,ref_drv,ref,y,u,rpm,rpm_max,rej
+[fan] d 12345,a,0,62.0,0.0,71.5,71.5,70.9,58.3,1276,1800,0
+[fan] ev alert hold_ms=3000 src=ble        (src = ble | mqtt; sim in --sim)
+[fan] ev clear
+[fan] ev cal rpm_max=1795                  (also ev cal_start, ev cal_fail)
+[fan] ev gains kp=1.230 ti=1.470 td=0.000
+```
+
+- `t_ms`: node `millis()`. `mode`: `a o p r` (`o` also during a calibration). `sup`: 0 NORMAL, 1 BRAKE,
+  2 HOLD, 3 RECOVER. `tps`, `brake`, `ref_drv`, `ref`, `y`, `u` in % (one decimal); `y` = rpm / rpm_max · 100.
+  `rej`: tach pulses rejected as noise (cumulative).
+- The `hdr` line is printed when the CSV is switched on (`l 1` or `FAN_LOG_CSV 1`).
+
+## Recording for the report
+
+"Grabar" / "Detener" writes to `dashboard/fan-pid/captures/` (git-ignored):
+
+- `YYYY-MM-DD_HHMMSS_<label>.csv`: every data line, same columns as `hdr`, plus `t_pc` (laptop Unix time).
+- `YYYY-MM-DD_HHMMSS_<label>.txt`: commands sent, events and replies with time stamps, then the step
+  metrics table.
+
+"Exportar PNG" saves the three current plots (150 dpi) in the same folder. "Escalón 40↔70" alternates
+`r 40` / `r 70` every N s (8 s by default) for the step-response test.
+
+## Simulator
+
+`--sim` runs the bench model identified on the ESP32-C3 bench, `K = 1.08`, `τ = 1.47 s`, `L = 0.37 s`,
+`Ts = 50 ms`, with the same PI, supervisor and driver reference as `fan_ctrl.c` (Python port in
+`fan_link.py`). Useful to test the GUI and to practise without the fan. The plant is a model, not a
+measurement of node B's fan: real numbers come from the bench.
+
+## Tests
+
+```powershell
+pytest dashboard/fan-pid -v
+```
+
+Parser, step metrics on synthetic signals (first order, underdamped second order, down step, no step) and
+the simulator. CI runs them in the `python-checks` job.

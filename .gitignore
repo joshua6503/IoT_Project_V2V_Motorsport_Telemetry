@@ -63,3 +63,6 @@ Thumbs.db
 # ---- PDS DSP tools (venv and generated plots/CSVs) ----
 tools/dsp/.venv/
 tools/dsp/out/
+
+# ---- Fan PID dashboard captures (line C) ----
+dashboard/fan-pid/captures/
