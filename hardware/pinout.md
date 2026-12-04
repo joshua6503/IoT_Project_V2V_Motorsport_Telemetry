@@ -69,6 +69,8 @@ outputs, no flash pins (GPIO6-11), no input-only pins as outputs.
 | TPS pot wiper (speed simulation) — **PROPOSED (pending bench check)** | analog | GPIO34 (ADC1_CH6) | 0.49–2.29 V calc. (3.3 V → 5.6 kΩ / 10 kΩ pot / 2.7 kΩ → GND) | [ESP-IDF GPIO Summary note "GPI"]: GPIO34 is input-only, used as input; ADC1 channel (standard ESP32 naming, "GPIO34 / ADC1_CH6" row not quoted) |
 | LCD SDA (16x2 LCD, PCF8574T backpack, decision D4) — **PROPOSED (pending bench check)** | I2C data | GPIO21 | 3.3 V (backpack VCC = 3.3 V, so the bus stays at 3.3 V) | ordinary GPIO, not strapping/flash/input-only [ESP32 Datasheet v5.3 §3 Table 3-1]; I2C default pins of the Arduino ESP32 core (not quoted) |
 | LCD SCL (same backpack; address 0x27 ASSUMPTION, the firmware scans the bus at boot) — **PROPOSED (pending bench check)** | I2C clock | GPIO22 | 3.3 V | same as GPIO21 |
+| Fan PWM (line C, fan PID; `APP_ENABLE_FAN_PID 1` only) — **PROPOSED (pending bench check)** | output | GPIO16 | 3.3 V out to an NPN base (2N2222) through 1 kΩ; collector to the fan PWM wire (P), emitter GND; 25 kHz, 10 bit, inverted by the open collector (`FAN_PWM_INVERT 1`); fan powered from its own 12 V supply, GND common | ordinary GPIO, not strapping/flash/input-only [ESP32 Datasheet v5.3 §3 Table 3-1]. **WROOM-32 only:** on a WROVER module GPIO16/17 drive the PSRAM, so use GPIO13 there; the exact module is still TBD in `bom.md` |
+| Fan tachometer (line C) — **PROPOSED (pending bench check)** | input | GPIO35 | fan tach wire (S, open collector) with an external 10 kΩ pull-up to 3.3 V and 10 nF to GND; 2 pulses per revolution; sampled at 20 kHz by a hardware timer (`node_fan.cpp`) | [ESP-IDF GPIO Summary note "GPI"]: GPIO34-39 are input-only with no internal pull-up/down, hence the external pull-up |
 
 TPS pot node B: 10 kΩ (changed from 100 kΩ, Joshua 2026-12-01), same divider. Calculated wiper range
 3.3 V × 2.7 / 18.3 = 0.49 V to 3.3 V × 12.7 / 18.3 = 2.29 V (calc., not measured), inside the ADC range, so the
@@ -94,5 +96,9 @@ boot and uses the PCF8574 that answers.
 
 **Power:** USB 5 V (VIN) for the buzzer, the ultrasonic sensor and the LCD's own VDD (pin 2); 3.3 V for
 the pots, DHT11 and the LCD backpack VCC; common GND.
+
+Fan (line C, 2026-12-03): the two fan rows add GPIO16 and GPIO35 only; no existing pin changes (in use:
+0, 4, 18, 19, 21, 22, 25, 26, 27, 32, 33, 34). The bench sketch used GPIO18/19 on a classic ESP32, which
+node B already uses for the HC-SR04. The fan runs from its own 12 V supply, never from the dev kit.
 
 Mirror ESP32 assignments in `firmware/esp32-node/esp32-node/config.example.h`.

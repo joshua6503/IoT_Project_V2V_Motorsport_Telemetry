@@ -2,6 +2,26 @@
 
 Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
+## 2026-12-03
+
+- Line C (Control Theory, fan PID), branch `feat/control-fan-pid`, frozen like line B (D-FAN-1..9, approved by
+  Joshua, listed in `ARQUITECTURA.md` §7). `firmware/common/fan_ctrl`: positional PID (derivative on the
+  measurement with filter N, conditional anti-windup, bumpless transfer and gain change without a jump in `u`),
+  cooperative-brake supervisor (BRAKE ramp down to the level, HOLD until alert time + `duration_ms`, RECOVER ramp
+  up; a new alert in BRAKE/HOLD only extends the end time; the driver always wins downwards) and the driver
+  reference from TPS and brake; 29 Unity tests. `fan_pid_t` gained `e_prev` (needed by `fan_pid_set_gains()` to
+  keep `u` continuous).
+- Node B: `node_fan.cpp` behind `APP_ENABLE_FAN_PID` (0 in the template: same image size as `main`, 1,085,559 B
+  flash / 50,084 B RAM). PWM GPIO16 at 25 kHz / 10 bit, tachometer GPIO35 decoded by a 20 kHz timer, ported from
+  the bench sketch `fan_pid_test.ino` (ESP32-C3/C6 bench, kept outside the repo); the no-pulse timeout is 500 ms
+  (the bench sketch used 300 ms). Task `fan` core 1 priority 3, Ts 50 ms. Serial commands `a o p r k l c ?`; in
+  `p` the duty follows the supervised driver reference, so an alert also acts without control. CSV `[fan] d ...`
+  and fan fields at the end of `[st]`. Not bench-tested yet: pins PROPOSED, gains and `rpm_max` come from the C3
+  bench (model 1.08 e^-0.37s/(1.47s+1)).
+- `dashboard/fan-pid/`: serial dashboard (Tkinter + matplotlib + pyserial) with live values, three plots, step
+  metrics, commands, CSV/PNG capture and a `--sim` mode on the bench model; pytest in CI. CI also compiles node B
+  with `APP_ENABLE_FAN_PID 1`.
+
 ## 2026-12-02
 
 - F5 BLE step 2, node A: EdgeFast BLE merged into the `wifi_mqtt` base (non-monolithic, `rw61x_sb_ble_a2.bin` at

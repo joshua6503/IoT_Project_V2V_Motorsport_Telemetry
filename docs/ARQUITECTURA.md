@@ -94,6 +94,19 @@ Digital de Señales y está **congelada**: el código vive en el repo detrás de
 comportamiento es idéntico a MP1. Solo le queda HIL-20 y el reporte
 si la materia lo pide. No genera fases nuevas en la línea A.
 
+**Línea C — Teoría de Control (PID del ventilador).** Vive en la rama `feat/control-fan-pid` y está
+**congelada** como la B: no genera fases en la línea A. Un ventilador PWM en el nodo B representa la
+propulsión; un PI discreto regula su velocidad (tacómetro) con una referencia que sale del acelerador y del
+freno, y un `hard_brake` remoto la baja en rampa (frenado cooperativo). Decisiones aprobadas (Joshua,
+2026-12-03): D-FAN-1 línea congelada en su rama · D-FAN-2 bandera `APP_ENABLE_FAN_PID` (0 en
+`config.example.h`; con 0 el nodo B es idéntico a `main`) · D-FAN-3 PWM en GPIO16 (PROPOSED, solo
+WROOM-32) · D-FAN-4 tacómetro en GPIO35 (PROPOSED, pull-up externo 10 kΩ + 10 nF) · D-FAN-5 referencia
+`REF_MIN + (100 − REF_MIN)·tps/100·(1 − freno/100)` en % de `rpm_max` · D-FAN-6 supervisor
+BRAKE/HOLD/RECOVER ante `hard_brake` remoto (BLE y `cmd` MQTT), HOLD contado desde la alerta, `clear` →
+RECOVER · D-FAN-7 contrato MQTT sin cambios, datos del ventilador solo por serie · D-FAN-8 comandos serie
+`a o p r k l c ?` · D-FAN-9 dashboard propio `dashboard/fan-pid/` que lee el puerto serie. Lógica en
+`firmware/common/fan_ctrl` con pruebas unitarias; firmware en `node_fan.cpp`.
+
 ## 8. Fases (línea A)
 
 MP2 se entregó el **25-nov-2026**. Fecha objetivo de F5: **2-dic-2026**.
