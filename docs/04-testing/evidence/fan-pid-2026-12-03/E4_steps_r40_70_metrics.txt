@@ -1,0 +1,9 @@
+t0     de->a        t_r    t_s    M_p   e_ss  u_max sat status
+ 10.1  40.0-> 70.0   1.43    nan  3.33  -0.38   88.1 0 not_settled
+ 20.1  70.0-> 40.0   1.67   9.25  4.67  -0.00   41.1 0 settled
+ 30.2  40.0-> 70.0   1.56    nan  4.67  -0.06   86.8 0 not_settled
+ 40.3  70.0-> 40.0   1.57   9.90  4.67   0.04   41.1 0 settled
+ 50.2  40.0-> 70.0   1.46    nan  3.33   0.42   86.8 0 not_settled
+ 60.5  70.0-> 40.0   1.63    nan  4.67  -0.04   41.2 0 in_progress
+mean (2 settled): t_r 1.62  t_s 9.58  M_p 4.67  |e_ss| 0.02
+rej end 0

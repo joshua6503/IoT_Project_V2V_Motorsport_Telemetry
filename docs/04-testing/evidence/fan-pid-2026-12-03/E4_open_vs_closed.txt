@@ -1,0 +1,14 @@
+Steady state, last 4 s of each 10 s step, 3 cycles (y in % of rpm_max 1705):
+  open loop o (duty = ref, the 'no control' case)  ref  40.0 -> y  39.4 (sd 0.31)  e_ss +0.63 pp
+  open loop o (duty = ref, the 'no control' case)  ref  70.0 -> y  71.2 (sd 0.55)  e_ss -1.16 pp
+  closed loop r (PI SIMC)                          ref  40.0 -> y  39.8 (sd 0.35)  e_ss +0.16 pp
+  closed loop r (PI SIMC)                          ref  70.0 -> y  70.2 (sd 0.98)  e_ss -0.21 pp
+
+[st] checks during E2b-E4 (heap, hmin, tlm drop, rej):
+  E2b_boot.log                 n= 26 heap 39596..40156 hmin 37204 drop 5->130 rej 0 wifi {'0'}
+  E3_cal.log                   n= 10 heap 39556..39744 hmin 36632 drop 255->300 rej 0 wifi {'0'}
+  E3_steps.log                 n= 70 heap 39108..39408 hmin 36416 drop 645->990 rej 0 wifi {'0'}
+  E3_sweep.log                 n= 67 heap 39152..39568 hmin 36632 drop 310->640 rej 0 wifi {'0'}
+  E4_auto_tps_brake.log        n= 70 heap 39152..39420 hmin 36368 drop 2045->2390 rej 0 wifi {'0'}
+  E4_open_p_tps_brake.log      n= 70 heap 39104..39440 hmin 36368 drop 2415->2760 rej 0 wifi {'0'}
+  E4_steps_r40_70.log          n= 72 heap 39084..39408 hmin 36384 drop 1170->1525 rej 0 wifi {'0'}

@@ -1,0 +1,23 @@
+
+rpm_max = 1705 RPM   (y en % de rpm_max)
+ escalón        K      tau[s]  L[s]   ajuste[%]  ts2%[s]  Mp[%]
+  40-> 70 %   1.081   1.336  0.415      92.6     8.00    5.7
+  70-> 40 %   1.067   1.517  0.361      95.9     7.60    1.3
+  40-> 70 %   1.074   1.344  0.410      94.0     7.80    6.1
+  70-> 40 %   1.066   1.542  0.418      95.9     7.60    1.4
+  40-> 70 %   1.073   1.322  0.432      94.5     9.95    4.2
+  70-> 40 %   1.067   1.543  0.391      95.8     7.70    1.5
+
+ Modelo promedio:  G(s) = 1.071 e^(-0.405s) / (1.434s + 1)
+ Clasificación en lazo abierto: estable, sobreamortiguada (primer orden, sin sobreimpulso)
+ Constante de tiempo: tau = 1.43 s   ->  t_s(2 %) ≈ 4·tau + L = 6.14 s
+ Error en estado estacionario con realimentación unitaria y P=1: e_ss = 1/(1+K) = 48.3 %
+
+ Ganancias
+  Z-N curva de reacción  P  : Kp=3.308
+  Z-N curva de reacción  PI : Kp=2.977  Ti=1.349 s
+  Z-N curva de reacción  PID: Kp=3.969  Ti=0.809 s  Td=0.202 s
+  SIMC PI (lambda=0.72 s): Kp=1.193  Ti=1.434 s
+  SIMC PI (lambda=1.43 s): Kp=0.728  Ti=1.434 s
+
+ Gráfica: E3_steps_ajuste_ajuste.png

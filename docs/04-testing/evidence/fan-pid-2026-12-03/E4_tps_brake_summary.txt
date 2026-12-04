@@ -1,0 +1,16 @@
+== E4_auto_tps_brake.csv: n=1404 mode=a sup={'0'} rej_end=0
+  D-FAN-5 check: max |ref_drv - formula| = 0.10 pp (CSV has 1 decimal)
+  tps 1.3..99.5  brake 0.1..90.6  ref_drv 26.0..95.7
+   0-10s tps   8.1 brake   0.7 ref  31.0 y  32.3 mean|r-y|  4.76 u  20.9.. 49.8
+  10-30s tps  69.0 brake   0.7 ref  76.4 y  72.2 mean|r-y|  4.92 u  29.7..100.0
+  30-40s tps  91.6 brake   0.6 ref  93.3 y  93.4 mean|r-y|  1.54 u  87.0.. 98.9
+  40-55s tps  92.1 brake  27.3 ref  75.1 y  79.9 mean|r-y|  5.60 u  26.7.. 98.7
+  55-70s tps  92.8 brake  18.2 ref  82.0 y  75.9 mean|r-y|  6.73 u  31.4..100.0
+== E4_open_p_tps_brake.csv: n=1404 mode=p sup={'0'} rej_end=0
+  D-FAN-5 check: max |ref_drv - formula| = 0.12 pp (CSV has 1 decimal)
+  tps 0.8..100.0  brake 0.2..90.7  ref_drv 25.6..97.4
+   0-10s tps  39.9 brake   0.7 ref  54.7 y  67.1 mean|r-y| 13.68 u  25.6.. 94.9
+  10-30s tps  54.5 brake   0.7 ref  65.6 y  59.0 mean|r-y|  6.78 u  25.7.. 96.4
+  30-40s tps  93.9 brake   0.7 ref  94.9 y  94.2 mean|r-y|  1.29 u  88.9.. 96.9
+  40-55s tps  93.3 brake  32.6 ref  72.3 y  79.3 mean|r-y|  7.18 u  31.5.. 95.9
+  55-70s tps  94.3 brake  27.2 ref  76.9 y  69.5 mean|r-y|  7.53 u  31.6.. 98.0
