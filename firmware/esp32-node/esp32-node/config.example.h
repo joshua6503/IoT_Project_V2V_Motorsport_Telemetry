@@ -141,7 +141,7 @@
 #define PIN_FAN_TACH        35    /* PROPOSED: input-only, 10 k pull-up to 3.3 V + 10 nF to GND           */
 #define FAN_PWM_INVERT       1    /* open collector inverts                                               */
 #define FAN_TS_MS           50u
-#define FAN_RPM_MAX       1800.0f /* bench 2026-12-03 (ESP32-C3): 1770-1820, recalibrate per session      */
+#define FAN_RPM_MAX       1705.0f /* measured on node B 2026-12-03, recalibrate with `c` each session     */
 #define FAN_CAL_AT_BOOT      0
 #define FAN_KP               1.23f /* SIMC PI, lambda = tau/2, model 1.08 e^-0.37s/(1.47s+1) (C3 bench)   */
 #define FAN_TI_S             1.47f

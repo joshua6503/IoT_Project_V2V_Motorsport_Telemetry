@@ -30,7 +30,7 @@
 #define FAN_TS_MS 50u
 #endif
 #ifndef FAN_RPM_MAX
-#define FAN_RPM_MAX 1800.0f
+#define FAN_RPM_MAX 1705.0f
 #endif
 #ifndef FAN_CAL_AT_BOOT
 #define FAN_CAL_AT_BOOT 0
