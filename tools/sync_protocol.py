@@ -39,6 +39,9 @@ SOURCES = [
     Path("firmware/common/src/alert_cmd.c"),
     Path("firmware/common/include/v2v_adv.h"),
     Path("firmware/common/src/v2v_adv.c"),
+    # Fan PI controller, cooperative-brake supervisor and driver reference (Control Theory line C).
+    Path("firmware/common/include/fan_ctrl.h"),
+    Path("firmware/common/src/fan_ctrl.c"),
 ]
 
 HEADER = (
