@@ -1,0 +1,9 @@
+events (t from the first sample, s):
+    10.35  [fan] ev alert hold_ms=3000 src=serial
+supervisor transitions:
+    10.35  NORMAL -> BRAKE  ref 78.0 y 81.1 u 74.7
+    11.55  BRAKE -> HOLD  ref 30.0 y 64.7 u 15.1
+    13.35  HOLD -> RECOVER  ref 30.0 y 35.5 u 23.9
+    15.85  RECOVER -> NORMAL  ref 80.0 y 59.4 u 84.3
+  alert at 10.35 s (hold_ms=3000 src=serial): y before 79.6 (sd 1.30); ref starts down after 0.00 s; y below 75.7 after 0.75 s
+min y 27.3 at 0.05 s; min ref 27.6; u 15.1..100.0

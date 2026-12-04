@@ -1,9 +1,31 @@
-t0     de->a        t_r    t_s    M_p   e_ss  u_max sat status
- 10.1  40.0-> 70.0   1.43    nan  3.33  -0.38   88.1 0 not_settled
- 20.1  70.0-> 40.0   1.67   9.25  4.67  -0.00   41.1 0 settled
- 30.2  40.0-> 70.0   1.56    nan  4.67  -0.06   86.8 0 not_settled
- 40.3  70.0-> 40.0   1.57   9.90  4.67   0.04   41.1 0 settled
- 50.2  40.0-> 70.0   1.46    nan  3.33   0.42   86.8 0 not_settled
- 60.5  70.0-> 40.0   1.63    nan  4.67  -0.04   41.2 0 in_progress
-mean (2 settled): t_r 1.62  t_s 9.58  M_p 4.67  |e_ss| 0.02
-rej end 0
+E4.1 closed-loop steps r 40 <-> 70, Kp 1.23 Ti 1.47 Td 0, rpm_max 1705.
+Metrics on y smoothed by a centred moving average of 0.5 s (11 samples at 50 ms, zero lag), applied after
+the capture (fan_metrics.analyze(..., smooth_s=0.5)). M_p in % of the 30-point step; e_ss in pp.
+
+noise 16-20 s at 70 %: sigma raw 1.01 pp, smoothed 0.52 pp
+noise 26-30 s at 40 %: sigma raw 0.30 pp, smoothed 0.10 pp
+noise 36-40 s at 70 %: sigma raw 0.98 pp, smoothed 0.41 pp
+noise 46-50 s at 40 %: sigma raw 0.40 pp, smoothed 0.23 pp
+noise 56-60 s at 70 %: sigma raw 0.95 pp, smoothed 0.41 pp
+
+band 2 %:
+  t0[s]  step        t_r[s]  t_s[s]  M_p[%]  e_ss[pp]  u_max  status
+   10.1    40->70      1.42    9.20    3.33    -0.40   88.1  settled
+   20.1    70->40      1.63    5.60    3.55    -0.02   41.1  settled
+   30.2    40->70      1.47      --    3.33    -0.06   86.8  not_settled
+   40.3    70->40      1.57    6.10    4.45    +0.03   41.1  settled
+   50.2    40->70      1.47    9.50    3.33    +0.28   86.8  settled
+   60.5    70->40      1.62    5.90    4.03    -0.05   41.2  settled
+  mean: t_r 1.53 s, t_s 7.26 s (5 of 6 settled), M_p 3.67 %, |e_ss| 0.14 pp
+
+band 5 %:
+  t0[s]  step        t_r[s]  t_s[s]  M_p[%]  e_ss[pp]  u_max  status
+   10.1    40->70      1.42    2.25    3.33    -0.40   88.1  settled
+   20.1    70->40      1.63    2.35    3.55    -0.02   41.1  settled
+   30.2    40->70      1.47    2.35    3.33    -0.06   86.8  settled
+   40.3    70->40      1.57    2.30    4.45    +0.03   41.1  settled
+   50.2    40->70      1.47    2.20    3.33    +0.28   86.8  settled
+   60.5    70->40      1.62    2.35    4.03    -0.05   41.2  settled
+  mean: t_r 1.53 s, t_s 2.30 s (6 of 6 settled), M_p 3.67 %, |e_ss| 0.14 pp
+
+rej at end: 0
