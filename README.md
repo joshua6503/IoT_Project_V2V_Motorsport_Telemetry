@@ -5,7 +5,11 @@
 [![CI](https://github.com/joshua6503/IoT_Project_V2V_Motorsport_Telemetry/actions/workflows/ci.yml/badge.svg)](https://github.com/joshua6503/IoT_Project_V2V_Motorsport_Telemetry/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> Status: **scaffold** — structure, contracts, CI and docs are in place; firmware logic starts with M1.
+> **Status (see [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) §8):** MP2 delivered on 2026-11-25: both nodes
+> publish over Wi-Fi/MQTT to Mosquitto on the Raspberry Pi 5 (pit mode, ACL) and the Python dashboard shows
+> them and sends commands. **F5 in progress:** simulated speed and track, LCD on the nodes, node B sensors and
+> V2V over BLE advertising with Wi-Fi + BLE at the same time on the RW612. V2V alerts work both ways over BLE on
+> the bench (2026-12-02); node A MQTT publish errors with BLE on are still open.
 
 ## The problem
 
@@ -18,109 +22,106 @@ telemetry and keep a history.
 
 Each vehicle is a node that:
 
-1. **measures and publishes** its telemetry (IoT plane: Wi-Fi + MQTT → dashboard), and
+1. **measures and publishes** its telemetry (IoT plane: Wi-Fi + MQTT to the dashboard), and
 2. **detects critical events at the edge** (hard braking, obstacle, over-temperature)
-   and **shares them with the other vehicles over BLE** (V2V plane). The receiving
-   vehicle drives an actuator: shift light/LED, buzzer, haptic motor or relay.
+   and **shares them with the other vehicles over BLE advertising** (V2V plane, ADR-0006). The
+   receiving vehicle drives an actuator (LED, buzzer).
 
-The V2V path does not depend on Wi-Fi or on the broker.
+The safety path is local/BLE; MQTT is informative. No alert depends on the broker.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph P["1 · Perception & Actuation"]
-        SEN[IMU · ultrasonic · temp · button]
-        ACT[LED · buzzer · haptic · relay]
+    subgraph N["Vehicle nodes"]
+        A["Node A · rw612-a<br/>FRDM-RW612<br/>FreeRTOS + lwIP + EdgeFast BLE"]
+        B["Node B · esp32-b<br/>ESP32 classic<br/>Arduino"]
     end
-    subgraph N["Vehicle nodes (3 · Processing at the edge)"]
-        A["Node A<br/>FRDM-RW612<br/>alert_evaluate()"]
-        B["Node B<br/>ESP32"]
+    BLE{{"BLE advertising (broadcast)<br/>V2V plane, no GATT"}}
+    subgraph PI["Raspberry Pi 5 (gateway)"]
+        MQ[("Mosquitto<br/>user/password + ACL")]
+        MODE["home: Wi-Fi client<br/>pit: AP V2V-PIT, 10.42.0.1"]
     end
-    subgraph C["2 · Communication"]
-        BLE{{"BLE GATT — V2V plane"}}
-        WIFI{{"Wi-Fi + MQTT — IoT plane"}}
+    subgraph L["Team laptop"]
+        DASH["Python dashboard<br/>Tkinter + paho-mqtt (DEC-015)"]
     end
-    subgraph G["3 · Processing (gateway) · 4 · Application"]
-        MQ[(Mosquitto)]
-        NR[Node-RED dashboard]
-    end
-    SEN --> A
     A <--> BLE <--> B
-    B --> ACT
-    A --> ACT
-    A --> WIFI
-    B --> WIFI
-    WIFI --> MQ --> NR
+    A -- "Wi-Fi/MQTT telemetry, alert, status" --> MQ
+    B -- "Wi-Fi/MQTT telemetry, alert, status" --> MQ
+    MQ --> DASH
+    DASH -- "cmd (DEC-013)" --> MQ
 ```
 
-Project state, phases and current decisions: [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) (Spanish).
-More diagrams (4-layer view, alert sequence, firmware layers) in the archived
-[`docs/archive/layers/02-architecture/architecture.md`](docs/archive/layers/02-architecture/architecture.md).
+- **Node A** (`firmware/rw612-node`): NXP FRDM-RW612, MCUXpresso, FreeRTOS + lwIP on the SDK
+  `wifi_examples/wifi_mqtt` base (DEC-012), EdgeFast BLE next to Wi-Fi, LCD 16x2 over I2C.
+- **Node B** (`firmware/esp32-node`): ESP32 classic, Arduino IDE, built-in BLE (Bluedroid), LCD 16x2 over I2C.
+- **Gateway** (`gateway/pi`): Raspberry Pi 5 with Mosquitto (users and ACL, ADR-0003). Two network modes
+  because its Wi-Fi radio cannot be client and AP at once: **home** (client of the home Wi-Fi, maintenance)
+  and **pit** (AP `V2V-PIT`, broker at `10.42.0.1:1883`, work with the nodes and demo). The nodes always
+  point to `V2V-PIT`.
+- **Dashboard** (`dashboard/python`): Python (Tkinter + matplotlib + paho-mqtt) on the team laptop (DEC-015).
+  Shows both nodes, gauges, 5-min charts, the track, the alert log, and sends `cmd` commands. This is the
+  dashboard presented at NXP.
+- **Node-RED** (`dashboard/node-red`): kept, not maintained (not updated for F5, not presented).
+
+Contracts: [`interfaces/`](interfaces/). Current decisions: [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) §6
+(Spanish) and the ADRs in [`docs/adr/`](docs/adr/).
 
 ## Hardware
 
 | Role | Board | Notes |
 |---|---|---|
-| Main node | NXP **FRDM-RW612** (Arm Cortex-M33, Wi-Fi 6, BLE 5.4, 802.15.4) | MCUXpresso IDE + SDK |
-| Secondary node | **ESP32** classic (dev-kit model TBD) | Arduino IDE |
-| Gateway | Laptop with Docker | Mosquitto + Node-RED |
-| Sensors / actuators | IMU, ultrasonic, temperature; LED, buzzer, haptic, relay | models TBD — [`hardware/bom.md`](hardware/bom.md) |
+| Node A | NXP **FRDM-RW612** (Arm Cortex-M33, Wi-Fi 6, BLE 5.4, 802.15.4) | MCUXpresso IDE + SDK |
+| Node B | **ESP32** classic, 4 MB flash (dev-kit model TBD) | Arduino IDE |
+| Gateway | **Raspberry Pi 5** | Mosquitto, home/pit modes |
+| Dashboard | Team laptop (Windows) | Python |
+| Sensors / actuators | HC-SR04, DHT11, brake pot, TPS pot; LEDs, buzzer; LCD 16x2 with PCF8574T I2C backpack | pins in [`hardware/pinout.md`](hardware/pinout.md), BOM in [`hardware/bom.md`](hardware/bom.md) |
 
-## Tech stack
+## Getting started
 
-C99 · MCUXpresso SDK · Arduino-ESP32 · BLE GATT · MQTT (Eclipse Mosquitto 2) ·
-Node-RED · Docker Compose · Python 3 (paho-mqtt, pytest, jsonschema) · Unity ·
-GitHub Actions · arduino-cli · Mermaid
+### Prerequisites
 
-## Repository layout
+| Tool | Version | For |
+|---|---|---|
+| Git | any recent | clone |
+| MCUXpresso IDE | 25.6.136 | node A |
+| MCUXpresso SDK for FRDM-RW612 | 26.06.00 | node A |
+| Arduino IDE with the **esp32 by Espressif Systems** core | 3.3.x (tested 3.3.8) | node B |
+| Python | 3.12 | dashboard, simulator, tests |
 
-```
-interfaces/     protocol contracts — source of truth (MQTT topics, JSON Schema, BLE GATT, C header)
-firmware/
-  common/       pure C logic, unit-tested on the host
-  rw612-node/   FRDM-RW612 firmware: app / services / drivers / board
-  esp32-node/   ESP32 Arduino sketch
-gateway/        docker-compose: Mosquitto + Node-RED
-dashboard/      Node-RED flows
-tools/          sync_protocol.py, node-simulator
-tests/          unit (Unity) · integration (pytest) · hil (checklist)
-hardware/       pinout and BOM
-docs/           vision, requirements, architecture, ADRs, test plan, school deliverables
-```
+**The NXP SDK is not in the repo** (it is never committed). Install it from NXP and import it into
+MCUXpresso IDE before building node A.
 
-## Quickstart
-
-Windows PowerShell shown; the same commands work on Linux/macOS.
-
-**1. Gateway**
+### 1. Clone
 
 ```powershell
-docker compose -f gateway/docker-compose.yml up -d
-# MQTT on localhost:1883, Node-RED on http://localhost:1880
+git clone https://github.com/joshua6503/IoT_Project_V2V_Motorsport_Telemetry.git
+cd IoT_Project_V2V_Motorsport_Telemetry
 ```
 
-**2. Simulator (no hardware needed)**
+### 2. Secrets
+
+Wi-Fi and MQTT credentials live in git-ignored headers. Copy each template and fill it in:
 
 ```powershell
-python -m venv .venv; .venv\Scripts\Activate.ps1
-pip install -r tools/node-simulator/requirements.txt
-python tools/node-simulator/simulator.py --broker localhost:1883 --node-id sim-01 --rate 5
-docker exec -it v2v-mosquitto mosquitto_sub -t "v2v/#" -v
-```
-
-**3. ESP32 node**
-
-```powershell
-python tools/sync_protocol.py
 Copy-Item firmware/esp32-node/esp32-node/config.example.h firmware/esp32-node/esp32-node/config.h
-arduino-cli compile --fqbn esp32:esp32:esp32 firmware/esp32-node/esp32-node
+Copy-Item firmware/rw612-node/app/net_config.example.h firmware/rw612-node/app/net_config.h
 ```
 
-**4. RW612 node** — see [`firmware/rw612-node/README.md`](firmware/rw612-node/README.md)
-(project is generated from MCUXpresso IDE; the NXP SDK is not in the repo).
+Never commit `config.h` or `net_config.h`.
 
-**5. Tests**
+### 3. Each part
+
+| Part | Short step | Full guide |
+|---|---|---|
+| Gateway | Set up the Pi once in home mode, then switch to pit mode | [`gateway/pi/README.md`](gateway/pi/README.md) |
+| Node A | Import the SDK example into MCUXpresso, add the repo layers, build and flash | [`firmware/rw612-node/README.md`](firmware/rw612-node/README.md) |
+| Node B | Run `python tools/sync_protocol.py`, open the sketch, select *ESP32 Dev Module* and the *Huge APP* partition, upload | [`firmware/esp32-node/README.md`](firmware/esp32-node/README.md) |
+| Dashboard | Create the `.venv`, install `requirements.txt`, run `dashboard.py` | [`dashboard/python/README.md`](dashboard/python/README.md) |
+
+Without hardware, the simulator publishes both nodes: [`tools/node-simulator/README.md`](tools/node-simulator/README.md).
+
+### 4. Tests
 
 ```powershell
 make -C tests/unit                         # needs host gcc
@@ -128,23 +129,47 @@ pip install -r tests/integration/requirements.txt
 pytest tests/integration -v
 ```
 
-## Demo
+## Branches
 
-<!-- TODO(M1): add docs/media/demo.gif — button on node A → buzzer on node B, dashboard updating:
-![Demo](docs/media/demo.gif) -->
+| Branch | What |
+|---|---|
+| `main` | The IoT V2V project (this README). |
+| `feat/control-fan-pid` | Control Theory version: fan PID on node B with a serial dashboard. Tagged `teoria-presentacion-2026-12-03`. It is **not merged into `main`**. |
 
-> 🎬 *Demo GIF coming with M1.*
+Switch branches:
 
-## Roadmap
+```powershell
+git switch feat/control-fan-pid   # Control Theory line
+git switch main                   # IoT V2V project
+```
 
-| Milestone | Goal | Status |
-|---|---|---|
-| **M1** | V2V over BLE: button on node A → LED/buzzer on node B | ⏳ next |
-| **M2** | Both nodes publish telemetry over MQTT; live dashboard | ⏳ |
-| **M3** | Real sensors (IMU, ultrasonic, temperature) and actuators | ⏳ |
-| **M4** | Roadmap: Thread/802.15.4 mesh + border router, InfluxDB/Grafana | 🗺️ |
+The node B firmware differs between the two branches. **Re-flash node B after every branch switch.**
 
-Design decisions are recorded as ADRs in [`docs/adr/`](docs/adr/).
+## Repository layout
+
+```
+interfaces/     protocol contracts, source of truth (MQTT topics, JSON Schema, BLE advertising, C header)
+firmware/
+  common/       pure C logic, unit-tested on the host
+  rw612-node/   FRDM-RW612 firmware: app / services / drivers / board
+  esp32-node/   ESP32 Arduino sketch
+gateway/
+  pi/           Raspberry Pi 5: Mosquitto, home/pit modes, ACL
+  docker-compose.yml   local broker for development on a laptop
+dashboard/
+  python/       Python dashboard (presented)
+  node-red/     Node-RED flows (kept, not maintained)
+tools/          sync_protocol.py, node-simulator
+tests/          unit (Unity) · integration (pytest) · hil (checklist)
+hardware/       pinout and BOM
+docs/           ARQUITECTURA.md, ADRs, test evidence, school deliverables, project notes
+```
+
+## Tech stack
+
+C99 · MCUXpresso SDK · FreeRTOS · lwIP · EdgeFast BLE · Arduino-ESP32 · BLE advertising ·
+MQTT (Eclipse Mosquitto 2) · Raspberry Pi OS · Python 3.12 (Tkinter, matplotlib, paho-mqtt, pytest, jsonschema) ·
+Unity · GitHub Actions · Mermaid
 
 ## Team
 
