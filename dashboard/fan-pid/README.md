@@ -13,6 +13,7 @@ not changed. The line C decisions D-FAN-1..9 are listed in `docs/ARQUITECTURA.md
 | Dashboard | `fan_dashboard.py` | GUI (Tkinter + matplotlib) |
 | | `fan_link.py` | serial reader thread, line parser, simulator (`--sim`) |
 | | `fan_metrics.py` | step metrics (t_r, t_s, M_p, e_ss) |
+| | `fan_replay.py` | replay of recorded captures (`--replay`) |
 
 ## Start
 
@@ -109,6 +110,29 @@ the alerts come from `h`, the local brake pot or, outside the line C tests, BLE 
 "Exportar PNG" saves the three current plots (150 dpi) in the same folder. "Escalón 40↔70" alternates
 `r 40` / `r 70` every N s (8 s by default) for the step-response test.
 
+## Replay of a recorded capture
+
+```powershell
+python dashboard/fan-pid/fan_dashboard.py --replay <capture.csv> [--events <capture.log|capture.txt>] [--speed 1]
+```
+
+Feeds the GUI with a recorded CSV (`[fan] hdr` columns + `t_pc`; other column sets are converted when
+loading, the file is not changed) through the same line path as the serial port, paced by `t_ms`, so the live
+values, plots, supervisor shading, event marks and step metrics are computed as live. Events come from a bench
+`.log` (`bench_capture.py`: each line gets the node time of the data line before it) or from a dashboard
+`.txt` (its `t=` is relative to the dashboard's first data line: `fan_replay.align_txt()` finds that base from
+the laptop clock and the supervisor transitions); by default the file with the same name. `--gains KP,TI,TD`
+sets the gains in force at the start when the events do not say. The x axis is node time (`t_ms / 1000`).
+
+No serial port is opened and every control is disabled; the bar shows "Reproducción: <file> ×<speed>" and the
+title "REPRODUCCIÓN". "⏸ Pausa" / "▶ Continuar" and "Ir a t [s]" (node time; going back replays from the start)
+control the replay. `--speed 0` plays as fast as possible.
+
+Screenshots of the whole window (Pillow): `--snap-at T1,T2 --snap-dir <folder> [--snap-names N1,N2]
+[--snap-window 30] [--snap-exit]`. At each node time the replay pauses, the GUI redraws, the window (maximized,
+always on top) is saved as PNG and the replay goes on. Do not move or cover the window while it runs. Example
+and the 2026-12-03 screenshots: `docs/04-testing/evidence/fan-pid-2026-12-03/dashboard_replay/`.
+
 ## Simulator
 
 `--sim` runs the bench model identified on the ESP32-C3 bench, `K = 1.08`, `τ = 1.47 s`, `L = 0.37 s`,
@@ -122,5 +146,5 @@ measurement of node B's fan: real numbers come from the bench.
 pytest dashboard/fan-pid -v
 ```
 
-Parser, step metrics on synthetic signals (first order, underdamped second order, down step, no step) and
-the simulator. CI runs them in the `python-checks` job.
+Parser, step metrics on synthetic signals (first order, underdamped second order, down step, no step),
+the simulator, and the replay (CSV conversion, `.log` / `.txt` events, `.txt` alignment, replay link). CI runs them in the `python-checks` job.

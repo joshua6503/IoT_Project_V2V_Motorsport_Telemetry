@@ -9,6 +9,9 @@ This dashboard parses them (fan_link.py), plots reference / speed / duty / error
     python dashboard/fan-pid/fan_dashboard.py               # serial, first CH340 / CP210x port found
     python dashboard/fan-pid/fan_dashboard.py --port COM7
     python dashboard/fan-pid/fan_dashboard.py --sim         # no hardware: simulated fan
+    python dashboard/fan-pid/fan_dashboard.py --replay capture.csv [--events capture.log|.txt] [--speed 1]
+    python dashboard/fan-pid/fan_dashboard.py --replay capture.csv --speed 0 --snap-at 300,320 \
+        --snap-dir out --snap-names a,b --snap-window 30 --snap-exit   # screenshots of the whole window
 
 The UI is in Spanish; code and comments are in English. Close the Arduino IDE Serial Monitor first:
 a serial port can only be opened by one program.
@@ -27,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import fan_link  # noqa: E402
 import fan_metrics as fm  # noqa: E402
+import fan_replay  # noqa: E402
 
 try:
     import tkinter as tk
@@ -55,6 +59,8 @@ SIMC = (1.23, 1.47, 0.0)
 SUP_COLORS = {0: "#2e9e4f", 1: "#d62728", 2: "#e67e22", 3: "#d4ac0d"}
 SUP_SHADE = {1: "#d62728", 2: "#e67e22", 3: "#d4ac0d"}
 EVENT_COLORS = {"alert": "#d62728", "clear": "#2e9e4f", "mode": "#7f7f7f", "gains": "#8e44ad", "cal": "#1f77b4"}
+REPLAY_COLOR = "#c0392b"
+SNAP_SETTLE_MS = 1500    # wait after a forced redraw before the screenshot
 
 
 def parse_args(argv=None):
@@ -63,7 +69,49 @@ def parse_args(argv=None):
                    help="serial port (default: the first CH340 / CP210x USB-serial port found)")
     p.add_argument("--baud", type=int, default=fan_link.DEFAULT_BAUD)
     p.add_argument("--sim", action="store_true", help="simulated fan, no hardware")
-    return p.parse_args(argv)
+    rp = p.add_argument_group("replay (recorded capture, no serial port is opened)")
+    rp.add_argument("--replay", metavar="CSV", help="capture CSV ([fan] hdr columns + t_pc)")
+    rp.add_argument("--events", metavar="LOG|TXT",
+                    help="bench .log or dashboard .txt with the events (default: same name as the CSV)")
+    rp.add_argument("--speed", type=float, default=1.0, help="replay speed (1 = real time, 0 = as fast as possible)")
+    rp.add_argument("--gains", metavar="KP,TI,TD", help="gains in force at the start, when the events do not say")
+    rp.add_argument("--snap-at", metavar="T1,T2,...", help="node times [s] where a PNG of the window is saved")
+    rp.add_argument("--snap-dir", default=".", help="folder for the PNGs")
+    rp.add_argument("--snap-names", metavar="N1,N2,...", help="PNG names (without .png), one per --snap-at time")
+    rp.add_argument("--snap-window", type=int, default=30, help="plot window [s] for the screenshots")
+    rp.add_argument("--snap-exit", action="store_true", help="close the dashboard after the last screenshot")
+    args = p.parse_args(argv)
+    if args.replay and (args.sim or args.port):
+        p.error("--replay cannot be combined with --sim or --port")
+    if (args.snap_at or args.events) and not args.replay:
+        p.error("--snap-at / --events need --replay")
+    args.snap_ms = [int(round(float(x) * 1000)) for x in args.snap_at.split(",")] if args.snap_at else []
+    args.snap_names_list = args.snap_names.split(",") if args.snap_names else []
+    if args.snap_names_list and len(args.snap_names_list) != len(args.snap_ms):
+        p.error("--snap-names needs one name per --snap-at time")
+    if args.gains:
+        try:
+            args.gains = tuple(float(x) for x in args.gains.split(","))
+            assert len(args.gains) == 3
+        except (ValueError, AssertionError):
+            p.error("--gains is KP,TI,TD")
+    return args
+
+
+def window_bbox(root) -> tuple[int, int, int, int]:
+    """Screen box of the whole top-level window (title bar included) for ImageGrab."""
+    root.update_idletasks()
+    try:
+        import ctypes
+        from ctypes import wintypes
+        hwnd = int(root.wm_frame(), 16)
+        rect = wintypes.RECT()
+        if ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rect), ctypes.sizeof(rect)) == 0:
+            return rect.left, rect.top, rect.right, rect.bottom   # DWMWA_EXTENDED_FRAME_BOUNDS
+    except Exception:  # noqa: BLE001 - not Windows: client area only
+        pass
+    x, y = root.winfo_rootx(), root.winfo_rooty()
+    return x, y, x + root.winfo_width(), y + root.winfo_height()
 
 
 class FanDashboard:
@@ -88,12 +136,37 @@ class FanDashboard:
         self.rec_events: list[str] = []
         self.alt_job = None
         self.alt_hi = False
+        self.replay = None
+        self.replay_state = ""
+        self.snap_i = 0
+        if args.replay:
+            self.replay = fan_replay.load_replay(args.replay, args.events, args.gains)
+            self.t_base_ms = 0       # replay: the time axis is the node clock (t_ms / 1000), as in the CSV
 
-        root.title("Ventilador PID — nodo B" + (" (simulador)" if args.sim else ""))
+        title = "Ventilador PID — nodo B" + (" (simulador)" if args.sim else "")
+        if self.replay:
+            title += f" — REPRODUCCIÓN de {self.replay.name}"
+        root.title(title)
         root.geometry("1400x900")
+        if self.replay:
+            # DPI-aware process (main): lay out as a 1920x1080 screen at 100 %, so the whole window fits
+            root.tk.call("tk", "scaling", 96 / 72)
+            root.geometry("1920x1080+0+0")
+            try:
+                root.state("zoomed")
+            except tk.TclError:
+                pass
         self._build_ui()
-        if args.sim:
+        if args.sim or self.replay:
             self.connect()
+        if self.replay:
+            self._disable_controls()
+            for note in self.replay.notes:
+                self._log(f"-- {note}")
+            if self.replay.gains0 is not None:
+                self._log(f"-- ganancias al inicio: {self.replay.gains0} ({self.replay.gains0_src})")
+            if args.snap_ms:
+                root.attributes("-topmost", True)
         root.after(DRAIN_MS, self._drain)
         root.after(REDRAW_MS, self._redraw)
         root.after(METRICS_MS, self._update_metrics)
@@ -109,6 +182,7 @@ class FanDashboard:
         body.pack(fill=tk.BOTH, expand=True)
         left = ttk.Frame(body)
         right = ttk.Frame(body, width=380)
+        self.right = right
         body.add(left, weight=4)
         body.add(right, weight=1)
 
@@ -129,21 +203,59 @@ class FanDashboard:
         ttk.Label(parent, text=f"{self.args.baud} baud").pack(side=tk.LEFT, padx=6)
         self.conn_btn = ttk.Button(parent, text="Conectar", command=self.toggle_connect)
         self.conn_btn.pack(side=tk.LEFT, padx=4)
+        self.conn_widgets = [self.port_box, self.conn_btn]
         if self.args.sim:
             self.port_box.configure(state="disabled")
             self.conn_btn.configure(state="disabled")
         self.fresh_lbl = tk.Label(parent, text="● sin datos", fg="#d62728", font=("Segoe UI", 10, "bold"))
         self.fresh_lbl.pack(side=tk.LEFT, padx=10)
+        if self.replay:
+            self._build_replay_bar(parent)
         self.status_var = tk.StringVar(value="Desconectado. Cierra el Monitor Serie del Arduino IDE antes de conectar."
-                                       + ("" if self.args.sim else f" {port_msg}."))
+                                       + ("" if self.args.sim or self.replay else f" {port_msg}."))
+        if self.replay:
+            self.status_var.set("Datos grabados: no se abre ningún puerto serie y no se envía ningún comando.")
         ttk.Label(parent, textvariable=self.status_var).pack(side=tk.LEFT, padx=6)
 
         self.rec_btn = ttk.Button(parent, text="● Grabar", command=self.toggle_record)
         self.rec_btn.pack(side=tk.RIGHT, padx=2)
         self.rec_label = tk.StringVar(value="prueba")
-        ttk.Entry(parent, textvariable=self.rec_label, width=14).pack(side=tk.RIGHT)
+        rec_entry = ttk.Entry(parent, textvariable=self.rec_label, width=14)
+        rec_entry.pack(side=tk.RIGHT)
         ttk.Label(parent, text="Etiqueta:").pack(side=tk.RIGHT)
-        ttk.Button(parent, text="Exportar PNG", command=self.export_png).pack(side=tk.RIGHT, padx=6)
+        png_btn = ttk.Button(parent, text="Exportar PNG", command=self.export_png)
+        png_btn.pack(side=tk.RIGHT, padx=6)
+        self.conn_widgets += [self.rec_btn, rec_entry, png_btn]
+
+    def _build_replay_bar(self, parent):
+        sp = self.args.speed
+        speed = "máx" if sp <= 0 else f"{sp:g}"
+        tk.Label(parent, text=f"Reproducción: {self.replay.name} ×{speed}", fg="white", bg=REPLAY_COLOR,
+                 font=("Segoe UI", 11, "bold"), padx=8).pack(side=tk.LEFT, padx=6)
+        self.replay_pos = tk.StringVar(value="")
+        ttk.Label(parent, textvariable=self.replay_pos, font=("Segoe UI", 9)).pack(side=tk.LEFT, padx=4)
+        self.replay_btn = ttk.Button(parent, text="⏸ Pausa", command=self.toggle_replay)
+        self.replay_btn.pack(side=tk.LEFT, padx=2)
+        ttk.Label(parent, text="Ir a t [s]:").pack(side=tk.LEFT, padx=(8, 0))
+        self.seek_var = tk.StringVar(value=f"{self.replay.t0_ms / 1000:.1f}")
+        e = ttk.Entry(parent, textvariable=self.seek_var, width=8)
+        e.pack(side=tk.LEFT)
+        e.bind("<Return>", lambda _e: self.seek_replay())
+        ttk.Button(parent, text="Ir", width=4, command=self.seek_replay).pack(side=tk.LEFT, padx=2)
+
+    def _disable_controls(self):
+        """Replay: every control that would talk to node B or write a capture is disabled."""
+        def walk(w):
+            for c in w.winfo_children():
+                if isinstance(c, (ttk.Button, ttk.Entry, ttk.Spinbox, ttk.Scale)):
+                    try:
+                        c.configure(state="disabled")
+                    except tk.TclError:
+                        pass
+                walk(c)
+        walk(self.right)
+        for w in self.conn_widgets:
+            w.configure(state="disabled")
 
     def _big(self, parent, title, col, row=0, size=22):
         f = ttk.Frame(parent, padding=(8, 2))
@@ -321,7 +433,9 @@ class FanDashboard:
             self.disconnect()
 
     def connect(self):
-        if self.args.sim:
+        if self.replay:
+            self.link = fan_replay.ReplayLink(self.replay, self.args.speed, self.args.snap_ms)
+        elif self.args.sim:
             self.link = fan_link.SimLink()
         else:
             port = self.port_var.get().strip()
@@ -431,12 +545,98 @@ class FanDashboard:
                     elif kind == "connected":
                         self.send("l 1")
                         self.send("?")
+                    elif kind == "cmd":                      # replay: a command sent during the capture
+                        self._log(f">> {payload}")
+                        if payload.startswith("r ") and self.last_row is not None:
+                            self.cmd_times.append(self._t_s(self.last_row["t_ms"]))
+                    elif kind == "gains0":
+                        self._set_gains({"kp": payload[0], "ti": payload[1], "td": payload[2]})
+                    elif kind == "reset":
+                        self._replay_reset()
+                    elif kind == "end":
+                        self.replay_state = "end"
+                    elif kind == "snap":
+                        self._on_snap(payload)
+                        break
             except queue.Empty:
                 pass
-        fresh = (time.time() - self.last_d_pc) < FRESH_S
-        self.fresh_lbl.configure(text="● datos frescos" if fresh else "● sin datos",
-                                 fg="#2e9e4f" if fresh else "#d62728")
+        if self.replay:
+            self._replay_status()
+        else:
+            fresh = (time.time() - self.last_d_pc) < FRESH_S
+            self.fresh_lbl.configure(text="● datos frescos" if fresh else "● sin datos",
+                                     fg="#2e9e4f" if fresh else "#d62728")
         self.root.after(DRAIN_MS, self._drain)
+
+    # ------------------------------------------------------------------ replay
+    def _replay_status(self):
+        if self.replay_state == "end":
+            txt, fg = "■ fin de la grabación", "#7f7f7f"
+        elif self.link is not None and self.link.paused:
+            txt, fg = "⏸ en pausa", "#e67e22"
+        else:
+            txt, fg = "▶ reproduciendo", "#2e9e4f"
+        self.fresh_lbl.configure(text=txt, fg=fg)
+        if self.link is not None:
+            self.replay_btn.configure(text="▶ Continuar" if self.link.paused else "⏸ Pausa")
+        t = self._t_s(self.last_row["t_ms"]) if self.last_row else self.replay.t0_ms / 1000
+        self.replay_pos.set(f"t = {t:.1f} s  (grabación {self.replay.t0_ms / 1000:.1f}–{self.replay.t1_ms / 1000:.1f} s)")
+
+    def toggle_replay(self):
+        if self.link is None:
+            return
+        if self.link.paused:
+            self.link.resume()
+        else:
+            self.link.pause()
+
+    def seek_replay(self):
+        try:
+            t = float(self.seek_var.get().replace(",", "."))
+        except ValueError:
+            self.status_var.set("Ir a t: escribe un tiempo en segundos (reloj del nodo)")
+            return
+        self.replay_state = ""
+        self.link.seek(int(round(t * 1000)))
+
+    def _replay_reset(self):
+        self.samples.clear()
+        self.events.clear()
+        self.cmd_times.clear()
+        self.steps = []
+        self.tree.delete(*self.tree.get_children())
+        self.last_row = self.last_mode = self.t_prev_ms = None
+        self.replay_state = ""
+        self._log("-- salto hacia atrás: la reproducción vuelve a empezar desde el inicio de la grabación")
+
+    def _on_snap(self, t_ms: int):
+        """Every item before t_ms is processed and the replay is paused: redraw, wait, grab the window."""
+        self.win_var.set(self.args.snap_window)
+        self._replay_status()
+        self._update_live()
+        self._draw()
+        self._compute_metrics()
+        self.canvas.draw()
+        self.root.lift()
+        self.root.update()
+        self.root.after(SNAP_SETTLE_MS, lambda: self._grab(t_ms))
+
+    def _grab(self, t_ms: int):
+        from PIL import ImageGrab
+
+        self.root.update()
+        names = self.args.snap_names_list
+        name = names[self.snap_i] if self.snap_i < len(names) else f"replay_t{t_ms / 1000:.1f}"
+        os.makedirs(self.args.snap_dir, exist_ok=True)
+        path = os.path.join(self.args.snap_dir, name + ".png")
+        bbox = window_bbox(self.root)
+        ImageGrab.grab(bbox=bbox, all_screens=True).save(path)
+        print(f"snap t={t_ms / 1000:.2f} s -> {path} bbox={bbox}", flush=True)
+        self.snap_i += 1
+        if self.snap_i >= len(self.args.snap_ms) and self.args.snap_exit:
+            self.root.after(200, self.on_close)
+            return
+        self.link.resume()
 
     def _handle_line(self, line: str, t_pc: float):
         ev = fan_link.parse_line(line, self.columns)
@@ -471,6 +671,9 @@ class FanDashboard:
         except (KeyError, ValueError):
             return
         self.v_gains.set(f"Kp {self.gains[0]:.3f}  Ti {self.gains[1]:.3f} s  Td {self.gains[2]:.3f} s")
+        if self.replay:   # replay: the gain fields show the gains in force at that moment of the capture
+            for var, v in zip((self.kp_var, self.ti_var, self.td_var), self.gains):
+                var.set(f"{v:.3f}")
 
     def _on_data(self, row: dict, t_pc: float):
         t_ms = row["t_ms"]
@@ -602,21 +805,25 @@ class FanDashboard:
 
     def _update_metrics(self):
         try:
-            if self.samples:
-                try:
-                    band = float(self.band_var.get())
-                except (tk.TclError, ValueError):
-                    band = fm.LIVE_BAND_PCT
-                steps = []
-                for run in self._closed_loop_runs():
-                    steps += fm.analyze(run, band_pct=band, smooth_s=fm.DEFAULT_SMOOTH_S, cmd_times=[c for c in self.cmd_times
-                                                                       if run[0].t < c <= run[-1].t])
-                self.steps = steps[-10:]
-                self.tree.delete(*self.tree.get_children())
-                for s in reversed(self.steps):
-                    self.tree.insert("", tk.END, values=(self._clock(s.t0),) + s.row())
+            self._compute_metrics()
         finally:
             self.root.after(METRICS_MS, self._update_metrics)
+
+    def _compute_metrics(self):
+        if not self.samples:
+            return
+        try:
+            band = float(self.band_var.get())
+        except (tk.TclError, ValueError):
+            band = fm.LIVE_BAND_PCT
+        steps = []
+        for run in self._closed_loop_runs():
+            steps += fm.analyze(run, band_pct=band, smooth_s=fm.DEFAULT_SMOOTH_S, cmd_times=[c for c in self.cmd_times
+                                                               if run[0].t < c <= run[-1].t])
+        self.steps = steps[-10:]
+        self.tree.delete(*self.tree.get_children())
+        for s in reversed(self.steps):
+            self.tree.insert("", tk.END, values=(self._clock(s.t0),) + s.row())
 
     def _clock(self, t_s: float) -> str:
         """Laptop wall-clock time of device time t_s (from the matching sample)."""
@@ -637,6 +844,9 @@ class FanDashboard:
         self.status_var.set("Tabla de métricas copiada al portapapeles")
 
     def toggle_pause(self):
+        if self.replay:          # replay: the plot pause pauses the replay itself
+            self.toggle_replay()
+            return
         self.paused = not self.paused
         self.pause_btn.configure(text="▶ Reanudar" if self.paused else "⏸ Pausar")
 
@@ -700,7 +910,24 @@ def main(argv=None) -> int:
         print("Tkinter and matplotlib are required: pip install -r dashboard/fan-pid/requirements.txt",
               file=sys.stderr)
         return 1
-    if not args.sim:
+    if args.replay:
+        try:
+            fan_replay.load_csv(args.replay)
+        except OSError as exc:
+            print(f"--replay: {exc}", file=sys.stderr)
+            return 1
+        if args.snap_ms:
+            try:
+                from PIL import ImageGrab  # noqa: F401
+            except ImportError:
+                print("--snap-at needs Pillow: pip install pillow", file=sys.stderr)
+                return 1
+        try:  # physical pixels, so the screenshot box matches the window on scaled displays
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:  # noqa: BLE001 - not Windows
+            pass
+    elif not args.sim:
         try:
             import serial  # noqa: F401
         except ImportError:
