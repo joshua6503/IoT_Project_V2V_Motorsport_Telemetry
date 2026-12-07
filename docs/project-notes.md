@@ -2,6 +2,17 @@
 
 Short, dated entries. Anything that becomes a lasting decision gets an ADR.
 
+## 2026-12-07
+
+- Line C: `dashboard/fan-pid/fan_dashboard.py --replay <csv> [--events <log|txt>]` replays a recorded capture
+  through the same line path as the serial port (`fan_replay.py`, pytest), with pause / seek, controls disabled
+  and a "Reproducción: <file>" label; `--snap-at` saves PNGs of the whole window. Seven screenshots of the
+  2026-12-03 data in `docs/04-testing/evidence/fan-pid-2026-12-03/dashboard_replay/` (README in Spanish); the
+  presentation capture is copied to `.../presentacion/presentacion_kp9.csv/.txt` (40 s, only the change to
+  Kp 9). The `t=` column of a dashboard `.txt` is relative to the dashboard's first data line, not node time:
+  in the presentation capture node time = t + 11.20 s (alert t=375.30 s = node 386.50 s, where `sup` leaves
+  NORMAL in the CSV).
+
 ## 2026-12-03
 
 - Line C (Control Theory, fan PID), branch `feat/control-fan-pid`, frozen like line B (D-FAN-1..9, approved by

@@ -63,3 +63,12 @@ not directly comparable with E4.1. The model parameters (E3.4) are the comparabl
 
 Remote cooperative brake over MQTT and BLE (E5.1–E5.3 of the first plan) and the tachometer `rej` with real Wi-Fi
 traffic: line C is local, node B only (Joshua, 2026-12-03).
+
+## Presentation capture and dashboard replay screenshots (added 2026-12-07)
+
+- `presentacion/presentacion_kp9.csv` / `.txt`: copy of the dashboard recording made during the presentation
+  (`dashboard/fan-pid/captures/2026-12-03_203231_prueba.*`, git-ignored there). 40 s only (node 367.3–406.95 s),
+  with the change from Kp 1.23 to Kp 9 and the oscillation that followed. The `.txt` `t=` values are dashboard
+  time: node time = t + 11.20 s.
+- `dashboard_replay/`: screenshots of the real dashboard window replaying these captures
+  (`fan_dashboard.py --replay`), with a README in Spanish for the report.
