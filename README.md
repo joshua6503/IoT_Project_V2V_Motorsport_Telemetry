@@ -1,5 +1,28 @@
 # V2V Motorsport Telemetry
 
+## Control Theory line (this branch)
+
+This branch (`feat/control-fan-pid`, tag `teoria-presentacion-2026-12-03`) is the **Control Theory** version
+(line C): a PI fan speed loop on **node B** (ESP32) with a cooperative-brake supervisor, watched from a laptop
+dashboard over the **serial port** (no MQTT). It is local to node B and is not merged into `main`.
+
+- **Wiring:** fan PWM on GPIO16 through a 2N2222 (open collector), tachometer on GPIO35 with a 10 kΩ pull-up
+  and 10 nF, fan on its own 12 V supply with common GND. Details: [`hardware/pinout.md`](hardware/pinout.md).
+- **Build:** copy `config.example.h` to `config.h` (see Getting started below), set `#define APP_ENABLE_FAN_PID 1`,
+  select *Huge APP* and upload node B as in [`firmware/esp32-node/README.md`](firmware/esp32-node/README.md).
+  Logic: `firmware/common/src/fan_ctrl.c`; node code: `firmware/esp32-node/esp32-node/node_fan.cpp`.
+- **Dashboard:** close the Arduino Serial Monitor first, then:
+
+  ```powershell
+  Set-ExecutionPolicy -Scope Process Bypass        # only if PowerShell blocks the script
+  .\dashboard\fan-pid\start-fan-dashboard.ps1      # auto-detects the port; -Port COMx or -Sim (no hardware)
+  ```
+
+  Details: [`dashboard/fan-pid/README.md`](dashboard/fan-pid/README.md).
+- **Bench evidence:** [`docs/04-testing/evidence/fan-pid-2026-12-03/`](docs/04-testing/evidence/fan-pid-2026-12-03/).
+
+Switching back to `main` requires re-flashing node B (see [Branches](#branches)).
+
 **Telemetry and safety platform for connected competition vehicles (Formula Student, karting, Baja SAE): edge-detected hazards shared vehicle-to-vehicle over BLE, live telemetry over Wi-Fi/MQTT.**
 
 [![CI](https://github.com/joshua6503/IoT_Project_V2V_Motorsport_Telemetry/actions/workflows/ci.yml/badge.svg)](https://github.com/joshua6503/IoT_Project_V2V_Motorsport_Telemetry/actions/workflows/ci.yml)
